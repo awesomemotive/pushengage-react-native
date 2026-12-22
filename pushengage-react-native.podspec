@@ -21,7 +21,37 @@ Pod::Spec.new do |s|
   # below owns them exclusively.
   s.exclude_files = "ios/PushEngageReactNativeTests/**/*"
 
-  s.dependency 'PushEngage', '1.1.0'
+  # PushEngage iOS SDK 1.2.0 and later ship through Swift Package Manager only
+  # (CocoaPods trunk is read-only from December 2, 2026; 1.1.0 is the last
+  # version there). React Native's spm_dependency adds the package to this pod
+  # target in the Pods project. It works with any Podfile linkage (none, static
+  # or dynamic frameworks); see the README.
+  spm_dependency(s,
+    url: 'https://github.com/awesomemotive/pushengage-ios-sdk.git',
+    requirement: { kind: 'exactVersion', version: '1.3.0' },
+    products: ['PushEngage']
+  )
+
+  # App host for the test spec (iOS 27 requires a UIScene life cycle). Only
+  # built when a Podfile opts in with `:appspecs => ['TestHost']`.
+  s.app_spec 'TestHost' do |app_spec|
+    app_spec.source_files = 'ios/PushEngageReactNativeTests/TestHost/*.m'
+    # It links React Native's static C++ libraries.
+    app_spec.libraries = 'c++'
+    app_spec.info_plist = {
+      'UIApplicationSceneManifest' => {
+        'UIApplicationSupportsMultipleScenes' => false,
+        'UISceneConfigurations' => {
+          'UIWindowSceneSessionRoleApplication' => [
+            {
+              'UISceneConfigurationName' => 'Default Configuration',
+              'UISceneDelegateClassName' => 'PETestHostSceneDelegate'
+            }
+          ]
+        }
+      }
+    }
+  end
 
   # Unit-test target. Tests live under ios/PushEngageReactNativeTests/ and
   # exercise the bridge's pure-logic surface (MessageBuffer, Mappers, argument
@@ -30,17 +60,28 @@ Pod::Spec.new do |s|
   #     -scheme pushengage-react-native-Unit-Tests \
   #     -destination 'platform=iOS Simulator,name=iPhone 16'
   s.test_spec 'Tests' do |test_spec|
-    test_spec.source_files = 'ios/PushEngageReactNativeTests/**/*.{swift}'
+    test_spec.source_files = 'ios/PushEngageReactNativeTests/**/*.{swift,mm}'
     # Tests instantiate PushEngageReactNative which internally calls
     # PushEngage.setNotificationOpenHandler. The SDK reaches into
     # UNUserNotificationCenter.current() during that path, which requires a
-    # real app bundle. requires_app_host generates a minimal host app so the
-    # bundle URL resolves correctly.
+    # real app bundle, so the tests run inside the TestHost app spec above.
     test_spec.requires_app_host = true
+    # The generated host has no UIScene life cycle, which the iOS 27 SDK
+    # requires at launch; use the scene-based TestHost app spec instead.
+    test_spec.app_host_name = 'pushengage-react-native/TestHost'
+    test_spec.dependency 'pushengage-react-native/TestHost'
     # CocoaPods doesn't include the XCTest framework search path on test_spec
     # targets by default; add it so `import XCTest` resolves.
     test_spec.pod_target_xcconfig = {
       'FRAMEWORK_SEARCH_PATHS' => '$(inherited) $(PLATFORM_DIR)/Developer/Library/Frameworks',
+      # With an app spec as host, CocoaPods leaves React Native's dynamic
+      # frameworks to the host, but the bundle's own copy of the bridge
+      # references JSI symbols from them, so link them here too. These
+      # frameworks exist only with React Native's prebuilt core, which the
+      # example app (0.86) uses: on 0.78-0.80 (no prebuilt core) or a
+      # from-source build the test target fails to link. Apps installing the pod are not
+      # affected, since the test spec is built only when a Podfile opts in.
+      'OTHER_LDFLAGS' => '$(inherited) -framework "React" -framework "ReactNativeDependencies" -framework "hermesvm" -l"c++"',
       'LD_RUNPATH_SEARCH_PATHS' => '$(inherited) @executable_path/Frameworks @loader_path/Frameworks'
     }
   end

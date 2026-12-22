@@ -19,6 +19,31 @@ const InAppMessagingScreen = () => {
   const [eventName, setEventName] = useState('');
   const [paramsJson, setParamsJson] = useState('');
   const [loading, setLoading] = useState(false);
+  const [insetTop, setInsetTop] = useState('0');
+  const [insetBottom, setInsetBottom] = useState('0');
+
+  const applyInsets = async () => {
+    Keyboard.dismiss();
+    const top = Number(insetTop.trim() || '0');
+    const bottom = Number(insetBottom.trim() || '0');
+    try {
+      const applied = await PushEngage.setInAppMessageInsets({ top, bottom });
+      SdkEventLog.success(
+        'Set Banner Insets',
+        applied ? `top ${top}, bottom ${bottom}` : 'not supported here'
+      );
+      Alert.alert(
+        applied ? 'Insets applied' : 'Not applied',
+        applied
+          ? `Top banners keep ${top} and bottom banners ${bottom} of extra space.`
+          : 'The native SDK did not apply the insets.'
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      SdkEventLog.error('Set Banner Insets', msg);
+      Alert.alert('Set insets failed', msg);
+    }
+  };
 
   const trigger = async () => {
     if (!eventName.trim()) {
@@ -112,6 +137,35 @@ const InAppMessagingScreen = () => {
               <Text style={styles.buttonText}>Trigger In-App Event</Text>
             )}
           </TouchableOpacity>
+
+          <Text style={[styles.hint, styles.sectionHint]}>
+            Banner insets: extra space (iOS points, Android dp) kept clear above
+            top banners and below bottom banners, for example for a tab bar. Use
+            0 and 0 for the standard layout.
+          </Text>
+          <View style={styles.row}>
+            <View style={styles.rowItem}>
+              <Text style={styles.label}>Top</Text>
+              <TextInput
+                style={styles.input}
+                value={insetTop}
+                onChangeText={setInsetTop}
+                keyboardType='decimal-pad'
+              />
+            </View>
+            <View style={styles.rowItem}>
+              <Text style={styles.label}>Bottom</Text>
+              <TextInput
+                style={styles.input}
+                value={insetBottom}
+                onChangeText={setInsetBottom}
+                keyboardType='decimal-pad'
+              />
+            </View>
+          </View>
+          <TouchableOpacity style={styles.button} onPress={applyInsets}>
+            <Text style={styles.buttonText}>Set Banner Insets</Text>
+          </TouchableOpacity>
         </ScrollView>
       </View>
     </TouchableWithoutFeedback>
@@ -145,6 +199,9 @@ const styles = StyleSheet.create({
     }),
   },
   multiline: { minHeight: 100, textAlignVertical: 'top' },
+  sectionHint: { marginTop: 32 },
+  row: { flexDirection: 'row', gap: 12 },
+  rowItem: { flex: 1 },
   button: {
     backgroundColor: '#224ADB',
     borderRadius: 8,

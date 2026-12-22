@@ -123,8 +123,52 @@ describe('triggerIAMEvent wrapper', () => {
   });
 });
 
-describe('module-load auto-enable side effect', () => {
-  it('calls setFcmConfigErrorListenerEnabled(true) exactly once on first import', () => {
+describe('setInAppMessageInsets wrapper', () => {
+  beforeEach(() => {
+    (mockNative.setInAppMessageInsets as jest.Mock).mockReset();
+    (mockNative.setInAppMessageInsets as jest.Mock).mockResolvedValue(true);
+  });
+
+  it('forwards top and bottom and resolves the native result', async () => {
+    await expect(
+      PushEngage.setInAppMessageInsets({ top: 8, bottom: 64 })
+    ).resolves.toBe(true);
+    expect(mockNative.setInAppMessageInsets).toHaveBeenCalledWith(8, 64);
+  });
+
+  it('defaults missing values to 0 (standard layout)', async () => {
+    await PushEngage.setInAppMessageInsets({ bottom: 50 });
+    await PushEngage.setInAppMessageInsets();
+    expect(mockNative.setInAppMessageInsets).toHaveBeenNthCalledWith(1, 0, 50);
+    expect(mockNative.setInAppMessageInsets).toHaveBeenNthCalledWith(2, 0, 0);
+  });
+
+  it('passes through false from native (Android)', async () => {
+    (mockNative.setInAppMessageInsets as jest.Mock).mockResolvedValue(false);
+    await expect(
+      PushEngage.setInAppMessageInsets({ bottom: 50 })
+    ).resolves.toBe(false);
+  });
+
+  it('rejects negative and non-finite values without a native call', async () => {
+    await expect(
+      PushEngage.setInAppMessageInsets({ top: -1 })
+    ).rejects.toThrow();
+    await expect(
+      PushEngage.setInAppMessageInsets({ bottom: Number.NaN })
+    ).rejects.toThrow();
+    await expect(
+      PushEngage.setInAppMessageInsets({ bottom: Number.POSITIVE_INFINITY })
+    ).rejects.toThrow();
+    expect(mockNative.setInAppMessageInsets).not.toHaveBeenCalled();
+  });
+});
+
+describe('onFcmConfigError native forwarding', () => {
+  // Native Android keeps errors reported before a listener is set (up to 32)
+  // and replays them when one is set. Codegen emitters drop events with no
+  // JS subscriber, so forwarding must start only after the first subscription.
+  it('does not enable native forwarding on import', () => {
     jest.isolateModules(() => {
       const freshMock = require('../NativePushengageReactNative')
         .default as typeof mockNative;
@@ -132,15 +176,38 @@ describe('module-load auto-enable side effect', () => {
 
       require('../index');
 
-      expect(freshMock.setFcmConfigErrorListenerEnabled).toHaveBeenCalledTimes(
-        1
-      );
-      expect(freshMock.setFcmConfigErrorListenerEnabled).toHaveBeenCalledWith(
-        true
-      );
+      expect(freshMock.setFcmConfigErrorListenerEnabled).not.toHaveBeenCalled();
     });
   });
 
+  it('subscribes before enabling forwarding, and enables it only once', () => {
+    jest.isolateModules(() => {
+      const freshMock = require('../NativePushengageReactNative')
+        .default as typeof mockNative;
+      const facade = require('../index').default as typeof PushEngage;
+      const enable = freshMock.setFcmConfigErrorListenerEnabled as jest.Mock;
+      const emitter = freshMock.onFcmConfigError as unknown as jest.Mock;
+      enable.mockClear();
+      emitter.mockClear();
+
+      const listener = jest.fn();
+      const fake = { remove: jest.fn() };
+      emitter.mockReturnValueOnce(fake);
+      expect(facade.onFcmConfigError(listener)).toBe(fake);
+      expect(emitter).toHaveBeenCalledWith(listener);
+      expect(enable).toHaveBeenCalledTimes(1);
+      expect(enable).toHaveBeenCalledWith(true);
+      expect(emitter.mock.invocationCallOrder[0]!).toBeLessThan(
+        enable.mock.invocationCallOrder[0]!
+      );
+
+      facade.onFcmConfigError(jest.fn());
+      expect(enable).toHaveBeenCalledTimes(1);
+    });
+  });
+});
+
+describe('module-load auto-enable side effect', () => {
   it('calls setIAMCustomActionHandlerEnabled(true) exactly once on first import', () => {
     jest.isolateModules(() => {
       const freshMock = require('../NativePushengageReactNative')

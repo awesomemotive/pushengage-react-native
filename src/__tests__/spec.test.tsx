@@ -36,9 +36,13 @@ const expectedMethods = [
   'trackEvent',
   'runConfigValidation',
   'triggerIAMEvent',
+  'setInAppMessageInsets',
   'onValueChanged',
   'onFcmConfigError',
   'onIAMCustomAction',
+  'onNotificationOpened',
+  'setLogLevel',
+  'setLogHandler',
 ];
 
 describe('PushEngage spec surface', () => {

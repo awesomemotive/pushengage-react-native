@@ -14,12 +14,31 @@ import Foundation
 /// the callback is finally set, any queued messages flush through in arrival
 /// order. Access is serialized via NSLock so concurrent deliveries from the
 /// SDK are safe.
+///
+/// The callback emits to React Native's codegen event emitter, which keeps no
+/// buffer of its own: messages replayed before the first JS `onValueChanged`
+/// listener subscribes are dropped. Only the first pre-callback delivery is
+/// recoverable, through `consumeInitialNotification()`.
+///
+/// With `capturesInitial: false` there is no initial slot: every delivery
+/// before the callback is set is queued and replayed (the
+/// `onNotificationOpened` stream, whose callback is set only once JS listens,
+/// so the cold-boot tap is replayed too).
 final class MessageBuffer {
+    /// Cap on the replay queue: an app that never listens must not keep
+    /// payloads for the process lifetime. Oldest drop first.
+    static let maxPendingMessages = 32
+
     private var callback: (([String: Any]) -> Void)?
     private var pendingMessages: [[String: Any]] = []
     private var initialNotification: [String: Any]?
     private var initialConsumed: Bool = false
+    private let capturesInitial: Bool
     private let lock = NSLock()
+
+    init(capturesInitial: Bool = true) {
+        self.capturesInitial = capturesInitial
+    }
 
     /// Deliver a notification payload. Fires the callback synchronously if
     /// one is registered, otherwise buffers the payload.
@@ -38,9 +57,12 @@ final class MessageBuffer {
             cb(args)
             return
         }
-        if initialNotification == nil && !initialConsumed {
+        if capturesInitial && initialNotification == nil && !initialConsumed {
             initialNotification = args
         } else {
+            if pendingMessages.count >= MessageBuffer.maxPendingMessages {
+                pendingMessages.removeFirst()
+            }
             pendingMessages.append(args)
         }
         lock.unlock()
@@ -55,6 +77,14 @@ final class MessageBuffer {
         pendingMessages.removeAll()
         lock.unlock()
         queued.forEach { callback($0) }
+    }
+
+    /// Remove the callback: later deliveries are queued again until a callback
+    /// is set.
+    func clearCallback() {
+        lock.lock()
+        callback = nil
+        lock.unlock()
     }
 
     /// Pop and return the first delivered notification, if any. Idempotent —

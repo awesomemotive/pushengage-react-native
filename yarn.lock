@@ -704,6 +704,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@babel/helper-string-parser@npm:^7.29.20":
+  version: 7.29.20
+  resolution: "@babel/helper-string-parser@npm:7.29.20"
+  checksum: 69b6defd024564bea73ea26cff1583fa0ea30d7df84e1f5fc4397760f9f99133667f3c7b7fde76c0fbb921d914c5b851a12e8c644c95a0cd572bbd47a36ddcaa
+  languageName: node
+  linkType: hard
+
 "@babel/helper-string-parser@npm:^7.29.7":
   version: 7.29.7
   resolution: "@babel/helper-string-parser@npm:7.29.7"
@@ -722,6 +729,13 @@ __metadata:
   version: 7.27.1
   resolution: "@babel/helper-validator-identifier@npm:7.27.1"
   checksum: 3c7e8391e59d6c85baeefe9afb86432f2ab821c6232b00ea9082a51d3e7e95a2f3fb083d74dc1f49ac82cf238e1d2295dafcb001f7b0fab479f3f56af5eaaa47
+  languageName: node
+  linkType: hard
+
+"@babel/helper-validator-identifier@npm:^7.29.20":
+  version: 7.29.20
+  resolution: "@babel/helper-validator-identifier@npm:7.29.20"
+  checksum: f51da3e0705b266faf9bcdaa1287e67375e24f698f31ffeea34d4d0f2df8ada58d6daf99f399ca29bb34be03414031ab9822630796e96470499c34a22d20bfa3
   languageName: node
   linkType: hard
 
@@ -857,6 +871,17 @@ __metadata:
   bin:
     parser: ./bin/babel-parser.js
   checksum: 56f4c32a371004d3becd0a960a85a3bba4ec4df73d5e202aa3fe6473328b243162c6be9a510be1c12ed1825f5ce9ff1ea5cc357298631e8acf2e5b8da9f5a961
+  languageName: node
+  linkType: hard
+
+"@babel/parser@npm:^7.29.9":
+  version: 7.29.20
+  resolution: "@babel/parser@npm:7.29.20"
+  dependencies:
+    "@babel/types": ^7.29.20
+  bin:
+    parser: bin/babel-parser.js
+  checksum: efed8141e35f9f5418e5d7af615f12eb7ebf053f66ad3467c90b7aab0a93d6665ef422c597b10144498b921c72d5db07c08967b1ad4daf689c6136004e544af7
   languageName: node
   linkType: hard
 
@@ -3872,6 +3897,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@babel/types@npm:^7.29.20":
+  version: 7.29.20
+  resolution: "@babel/types@npm:7.29.20"
+  dependencies:
+    "@babel/helper-string-parser": ^7.29.20
+    "@babel/helper-validator-identifier": ^7.29.20
+  checksum: 3cab7cc404697e41f2e88ae2e8d33ea13befbacac2c8861fadf7f4fbae818708bbe7574880de52adbf6cbbc3e7e0e7b1bafe387a0f943f4fe73a6e410dbb67fc
+  languageName: node
+  linkType: hard
+
 "@babel/types@npm:^7.29.7":
   version: 7.29.7
   resolution: "@babel/types@npm:7.29.7"
@@ -4903,6 +4938,9 @@ __metadata:
     rn-codegen-0.84: "npm:@react-native/codegen@0.84.1"
     rn-codegen-0.85: "npm:@react-native/codegen@0.85.3"
     rn-codegen-0.86: "npm:@react-native/codegen@0.86.2"
+    rn-codegen-0.87: "npm:@react-native/codegen@0.87.1"
+    rn-codegen-0.88: "npm:@react-native/codegen@0.88.2"
+    rn-codegen-0.89: "npm:@react-native/codegen@0.89.1"
     turbo: ^1.10.7
     typescript: ^5.2.2
   peerDependencies:
@@ -9648,10 +9686,42 @@ __metadata:
   languageName: node
   linkType: hard
 
+"flow-estree@npm:0.327.0":
+  version: 0.327.0
+  resolution: "flow-estree@npm:0.327.0"
+  checksum: b7fc2eb45278ee3a9479c9a8d2fdbe3d0db58c5f7117d13c5fd92d854067a0bc0e841d4d71b28375afbcc3cde2b8288522c15792256e91c6fff86d7b32bb9399
+  languageName: node
+  linkType: hard
+
+"flow-estree@npm:0.336.0":
+  version: 0.336.0
+  resolution: "flow-estree@npm:0.336.0"
+  checksum: 78a1bac66b2a3629e18bae0c771561a98639e4f8d69524acff0e25bbf0a0a56ff31edf848a3c73fee3521fe312a91925bcc4c8eefa36d76f48d5faaf7fba23b0
+  languageName: node
+  linkType: hard
+
 "flow-parser@npm:0.*":
   version: 0.280.0
   resolution: "flow-parser@npm:0.280.0"
   checksum: da3fa52838075e0fc584d68a84669a4612459a62bc7269277020ea3cdd7045dcfbeebe46510d8dfe32c7ddd6796749ae383250229709e10e13386c8df6936934
+  languageName: node
+  linkType: hard
+
+"flow-parser@npm:0.327.0":
+  version: 0.327.0
+  resolution: "flow-parser@npm:0.327.0"
+  dependencies:
+    flow-estree: 0.327.0
+  checksum: 5c58bcaa0523ec5a3ff04f1db2b31ce47c5b3ae945a63acaa8588ea60f3c65824422358c66975dc232f87700672615cb26110b7aef1c67206e628fef21eb6c15
+  languageName: node
+  linkType: hard
+
+"flow-parser@npm:0.336.0":
+  version: 0.336.0
+  resolution: "flow-parser@npm:0.336.0"
+  dependencies:
+    flow-estree: 0.336.0
+  checksum: c8eb06579d6db0bf6ca316ef89e3bd85b527ffa02be0e5e2394fa9074fd40b254394002df2220bcbc97874859cd5ec96f17ea872f6d9d64d2740c4b8a723cd5d
   languageName: node
   linkType: hard
 
@@ -10319,6 +10389,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"hermes-estree@npm:0.36.1":
+  version: 0.36.1
+  resolution: "hermes-estree@npm:0.36.1"
+  checksum: 254b0aa82272ed32f1c444283eb107142da9eee16b1bc2bb9928668fb95626581975543de5d5c23af542bfe0fab0b0b34af671442381b110b8a2b196f0321efb
+  languageName: node
+  linkType: hard
+
 "hermes-parser@npm:0.23.1":
   version: 0.23.1
   resolution: "hermes-parser@npm:0.23.1"
@@ -10397,6 +10474,15 @@ __metadata:
   dependencies:
     hermes-estree: 0.36.0
   checksum: f68a1fd4366187b4ee527e45929fab58b6fd0f7f36f5453f709618968822212113060b130f90ed7c7152a1e5ab62b946ba251389da6d37ee97e33a3e750392d0
+  languageName: node
+  linkType: hard
+
+"hermes-parser@npm:0.36.1":
+  version: 0.36.1
+  resolution: "hermes-parser@npm:0.36.1"
+  dependencies:
+    hermes-estree: 0.36.1
+  checksum: f0898177dcaf5b4b2d742a067265a15607f04ca1bb58e6b14159b61dd5b3bd3212f873ebdb6ba2185d6df78c2b735daec8272409acbfe44ea1fbcd552ea04774
   languageName: node
   linkType: hard
 
@@ -15575,6 +15661,57 @@ __metadata:
   peerDependencies:
     "@babel/core": "*"
   checksum: 717d272fd71e671b77bf36af2092e59a4a94461b2fc52e78014614067f50afd76109eef98dc5131c65df5efd6e0e9343df3495c505c287da59015f51b47f3d56
+  languageName: node
+  linkType: hard
+
+"rn-codegen-0.87@npm:@react-native/codegen@0.87.1":
+  version: 0.87.1
+  resolution: "@react-native/codegen@npm:0.87.1"
+  dependencies:
+    "@babel/core": ^7.25.2
+    "@babel/parser": ^7.29.0
+    hermes-parser: 0.36.1
+    invariant: ^2.2.4
+    nullthrows: ^1.1.1
+    tinyglobby: ^0.2.15
+    yargs: ^17.6.2
+  peerDependencies:
+    "@babel/core": "*"
+  checksum: 34cbd1987f8458b643430dcb30a55cade44ce99f7bb384d2688a964f999f944abd27ab5a9f6a3e51190ff5318cfabc7f6d8e8442c352ea64d22f6baf9c274921
+  languageName: node
+  linkType: hard
+
+"rn-codegen-0.88@npm:@react-native/codegen@0.88.2":
+  version: 0.88.2
+  resolution: "@react-native/codegen@npm:0.88.2"
+  dependencies:
+    "@babel/core": ^7.25.2
+    "@babel/parser": ^7.29.0
+    flow-parser: 0.327.0
+    invariant: ^2.2.4
+    nullthrows: ^1.1.1
+    tinyglobby: ^0.2.15
+    yargs: ^17.6.2
+  peerDependencies:
+    "@babel/core": "*"
+  checksum: 0e2e0cdf1ac6b4b3ff5e40e8f67d77f8240792c73a8452dd1b342e328aa13e2b6c7692b83e9d3382aeec122f9330e89c331f453ec47835398fc4869c8dae8685
+  languageName: node
+  linkType: hard
+
+"rn-codegen-0.89@npm:@react-native/codegen@0.89.1":
+  version: 0.89.1
+  resolution: "@react-native/codegen@npm:0.89.1"
+  dependencies:
+    "@babel/core": ^7.25.2
+    "@babel/parser": ^7.29.9
+    flow-parser: 0.336.0
+    invariant: ^2.2.4
+    nullthrows: ^1.1.1
+    tinyglobby: ^0.2.15
+    yargs: ^17.6.2
+  peerDependencies:
+    "@babel/core": "*"
+  checksum: 8143f8936c2bf05415f77d82d6e5de8287e1175af481a79cca51eadb441083eb962f181b55c32796ea05c22d05bf33c3d1854237ca17a8b0fe0227d220a2fba3
   languageName: node
   linkType: hard
 

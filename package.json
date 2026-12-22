@@ -1,6 +1,6 @@
 {
   "name": "@pushengage/pushengage-react-native",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "PushEngage SDK for React Native: push notifications (FCM and APNs) and In-App Messaging for Android and iOS apps.",
   "source": "./src/index.tsx",
   "main": "./lib/commonjs/index.js",
@@ -40,6 +40,7 @@
     "example": "yarn workspace pushengage-react-native-example",
     "test": "jest",
     "test:codegen:latest": "node scripts/check-codegen-latest.js",
+    "test:native-compat": "node scripts/native-compat.js",
     "test:ios": "cd example/ios && xcodebuild test -workspace PushengageReactNativeExample.xcworkspace -scheme pushengage-react-native-Unit-Tests -destination 'platform=iOS Simulator,name=iPhone 16'",
     "test:android": "cd example/android && ./gradlew --no-daemon :pushengage_pushengage-react-native:test",
     "test:all": "yarn test && yarn test:android && yarn test:ios",
@@ -126,6 +127,9 @@
     "rn-codegen-0.84": "npm:@react-native/codegen@0.84.1",
     "rn-codegen-0.85": "npm:@react-native/codegen@0.85.3",
     "rn-codegen-0.86": "npm:@react-native/codegen@0.86.2",
+    "rn-codegen-0.87": "npm:@react-native/codegen@0.87.1",
+    "rn-codegen-0.88": "npm:@react-native/codegen@0.88.2",
+    "rn-codegen-0.89": "npm:@react-native/codegen@0.89.1",
     "turbo": "^1.10.7",
     "typescript": "^5.2.2"
   },

@@ -3,11 +3,8 @@ PODS:
   - hermes-engine (250829098.0.16):
     - hermes-engine/Pre-built (= 250829098.0.16)
   - hermes-engine/Pre-built (250829098.0.16)
-  - PushEngage (1.1.0):
-    - PushEngageExtension (= 1.1.0)
-  - pushengage-react-native (1.1.0):
+  - pushengage-react-native (1.2.0):
     - hermes-engine
-    - PushEngage (= 1.1.0)
     - RCTRequired
     - RCTTypeSafety
     - React-Core
@@ -28,9 +25,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - pushengage-react-native/Tests (1.1.0):
+  - pushengage-react-native/TestHost (1.2.0):
     - hermes-engine
-    - PushEngage (= 1.1.0)
     - RCTRequired
     - RCTTypeSafety
     - React-Core
@@ -51,7 +47,29 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
-  - PushEngageExtension (1.1.0)
+  - pushengage-react-native/Tests (1.2.0):
+    - hermes-engine
+    - pushengage-react-native/TestHost
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-Core-prebuilt
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - ReactNativeDependencies
+    - Yoga
   - RCTDeprecation (0.86.2)
   - RCTRequired (0.86.2)
   - RCTSwiftUI (0.86.2)
@@ -2059,10 +2077,9 @@ PODS:
 DEPENDENCIES:
   - FBLazyVector (from `../node_modules/react-native/Libraries/FBLazyVector`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
-  - PushEngage (= 1.1.0)
   - pushengage-react-native (from `../..`)
+  - pushengage-react-native/TestHost (from `../..`)
   - pushengage-react-native/Tests (from `../..`)
-  - PushEngageExtension (= 1.1.0)
   - RCTDeprecation (from `../node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)
   - RCTRequired (from `../node_modules/react-native/Libraries/Required`)
   - RCTSwiftUI (from `../node_modules/react-native/ReactApple/RCTSwiftUI`)
@@ -2142,11 +2159,6 @@ DEPENDENCIES:
   - "RNDateTimePicker (from `../node_modules/@react-native-community/datetimepicker`)"
   - RNScreens (from `../node_modules/react-native-screens`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
-
-SPEC REPOS:
-  trunk:
-    - PushEngage
-    - PushEngageExtension
 
 EXTERNAL SOURCES:
   FBLazyVector:
@@ -2316,9 +2328,7 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   FBLazyVector: 3c3be9a019176b5699455f7f66c5444b78a411c6
   hermes-engine: fccf9fb05d4fea67ee403aa1804e2bba1427f204
-  PushEngage: ca0cca41209430362377a85f44d82c5f31065d86
-  pushengage-react-native: 98b3034193a9a601a7584237466c10a2ed1af2b8
-  PushEngageExtension: bc08c27d1afec9dcc6874ddb500ef96d2f38728a
+  pushengage-react-native: 56cdbb56dcc29a39a618bab7e373a7725a11eabd
   RCTDeprecation: bccb6545c26db881ecddfd83a3f9ea82aba1605f
   RCTRequired: b2f74764d596fc0051f00fee94b49bf41a6f7f5a
   RCTSwiftUI: c6d6a31b849b9dfa64c33b55dc91ac15dd55774c
@@ -2398,6 +2408,6 @@ SPEC CHECKSUMS:
   RNScreens: 7118cd7715c226856125b5bece3c4d9abec90356
   Yoga: 9891cfb1c680f64de9c41b09e7453dea33454d2b
 
-PODFILE CHECKSUM: cdc4bd8b616da8f6e6b7dc996df2b155cefaa553
+PODFILE CHECKSUM: 8f65578c3ca08904027c61e8e2869ea6cb4fe0d6
 
 COCOAPODS: 1.16.2

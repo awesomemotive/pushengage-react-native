@@ -110,4 +110,18 @@ final class ArgumentAdaptationTests: XCTestCase {
     func test_badgeCountCoercion_zero_returnsZero() {
         XCTAssertEqual(BadgeCountCoercion.fromDouble(0), 0)
     }
+
+    // MARK: - NotificationOpenPayload
+
+    func test_notificationOpenPayload_nilFields_becomeEmptyStringAndMap() {
+        let args = NotificationOpenPayload.arguments(deepLink: nil, data: nil)
+        XCTAssertEqual(args["deepLink"] as? String, "")
+        XCTAssertEqual(args["data"] as? [String: String], [:])
+    }
+
+    func test_notificationOpenPayload_presentFields_passThrough() {
+        let args = NotificationOpenPayload.arguments(deepLink: "app://x", data: ["k": "v"])
+        XCTAssertEqual(args["deepLink"] as? String, "app://x")
+        XCTAssertEqual(args["data"] as? [String: String], ["k": "v"])
+    }
 }

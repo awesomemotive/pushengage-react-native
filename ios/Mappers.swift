@@ -61,3 +61,46 @@ enum BadgeCountCoercion {
         return Int(exactly: count.rounded(.towardZero)) ?? 0
     }
 }
+
+enum NotificationOpenPayload {
+    /// Builds the `{ deepLink, data }` payload for `onValueChanged` and
+    /// `getInitialNotification`. The JS type promises a string and a map, but
+    /// the SDK has no deep link for a notification without a URL and no
+    /// additional data when the payload's `ad` block is absent or fails to
+    /// decode. Passing those nils through reached JS as `null`, so host code
+    /// written to the type threw; send `""` and `{}` instead.
+    static func arguments(deepLink: String?, data: [String: String]?) -> [String: Any] {
+        return ["deepLink": deepLink ?? "", "data": data ?? [String: String]()]
+    }
+}
+
+enum NotificationOpenedPayload {
+    /// Builds the `onNotificationOpened` payload. Absent values are left out
+    /// (JS reads them as null); `additionalData` is always a map.
+    static func make(
+        taken: Bool, actionID: String?, url: String?, urlOpenedBySdk: Bool,
+        tag: String?, title: String?, body: String?, additionalData: [String: String]?
+    ) -> [String: Any] {
+        var payload: [String: Any] = [
+            "actionType": taken ? "taken" : "opened",
+            "urlOpenedBySdk": urlOpenedBySdk,
+            "additionalData": additionalData ?? [String: String](),
+        ]
+        if let actionID = actionID { payload["actionId"] = actionID }
+        if let url = url { payload["url"] = url }
+        if let tag = tag, !tag.isEmpty { payload["notificationId"] = tag }
+        if let title = title { payload["title"] = title }
+        if let body = body { payload["body"] = body }
+        return payload
+    }
+
+    static func payload(for result: PENotificationOpenResult) -> [String: Any] {
+        let action = result.notificationAction
+        let notification = result.notification
+        return make(
+            taken: action.actionType == .taken, actionID: action.actionID, url: action.url,
+            urlOpenedBySdk: action.urlOpenedBySdk, tag: notification.tag,
+            title: notification.title, body: notification.body,
+            additionalData: notification.additionalData)
+    }
+}

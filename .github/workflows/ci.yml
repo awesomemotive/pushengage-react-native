@@ -1,11 +1,17 @@
 name: CI
 on:
+  # The default branch is master: with `main` here, none of these jobs ever ran.
   push:
     branches:
-      - main
+      - master
   pull_request:
     branches:
-      - main
+      - master
+  # Weekly, so a new React Native release that breaks the SDK shows up before
+  # customers report it (see the native-compat jobs).
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
   merge_group:
     types:
       - checks_requested
@@ -155,3 +161,66 @@ jobs:
       - name: Build example for iOS
         run: |
           yarn turbo run build:ios --cache-dir="${{ env.TURBO_CACHE_DIR }}"
+
+  # Codegen of the spec against the newest @react-native/codegen, not only the
+  # pinned minors that `yarn test` covers.
+  codegen-latest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Spec against @react-native/codegen@latest
+        run: yarn test:codegen:latest
+
+  # Build the SDK in fresh apps on the oldest supported (peerDependencies) and
+  # the latest React Native. The example app only covers one version, and the
+  # consumer app's own Gradle/Kotlin and Xcode compile the bridge.
+  native-compat-android:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rn: [min, latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Install JDK
+        uses: actions/setup-java@v3
+        with:
+          distribution: "zulu"
+          java-version: "17"
+
+      - name: Finalize Android SDK
+        run: |
+          /bin/bash -c "yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null"
+
+      - name: Build in a fresh React Native app (${{ matrix.rn }})
+        env:
+          JAVA_OPTS: "-XX:MaxHeapSize=6g"
+        run: yarn test:native-compat --platform android --rn ${{ matrix.rn }}
+
+  # iOS takes much longer on macOS runners: weekly and on demand only.
+  native-compat-ios:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rn: [min, latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup
+        uses: ./.github/actions/setup
+
+      - name: Build in a fresh React Native app (${{ matrix.rn }})
+        run: yarn test:native-compat --platform ios --rn ${{ matrix.rn }}
