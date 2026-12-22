@@ -106,6 +106,38 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      # The example applies the Google Services plugin, and the real
+      # google-services.json is not in git. CI only needs a file of the right
+      # shape for the example's package name; the values are dummies.
+      - name: Write placeholder google-services.json
+        run: |
+          f=example/android/app/google-services.json
+          [ -f "$f" ] || cat > "$f" <<'JSON'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "pushengage-ci-placeholder",
+              "storage_bucket": "pushengage-ci-placeholder.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.pushengagereactnative.example"
+                  }
+                },
+                "oauth_client": [],
+                "api_key": [{ "current_key": "ci-placeholder-not-a-real-key" }],
+                "services": {
+                  "appinvite_service": { "other_platform_oauth_client": [] }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          JSON
+
       - name: Build example for Android
         env:
           JAVA_OPTS: "-XX:MaxHeapSize=6g"
@@ -113,7 +145,8 @@ jobs:
           yarn turbo run build:android --cache-dir="${{ env.TURBO_CACHE_DIR }}"
 
   build-ios:
-    runs-on: macos-14
+    # macos-14 is no longer offered; GitHub cancels jobs that ask for it.
+    runs-on: macos-latest
     env:
       TURBO_CACHE_DIR: .turbo/ios
     steps:
@@ -157,6 +190,9 @@ jobs:
           pod install
         env:
           NO_FLIPPER: 1
+          # CocoaPods crashes without a UTF-8 locale.
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
 
       - name: Build example for iOS
         run: |
