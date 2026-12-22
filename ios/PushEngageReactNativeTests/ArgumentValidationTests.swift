@@ -1,4 +1,5 @@
 import XCTest
+import PushEngage
 import React
 @testable import pushengage_react_native
 
@@ -103,5 +104,28 @@ final class ArgumentValidationTests: XCTestCase {
         let (resolve, reject, get) = makeBlocks()
         bridge.getSubscriberDetails([42] as [Any], resolve: resolve, reject: reject)
         XCTAssertEqual(get().code, "INVALID_ARGUMENT")
+    }
+
+    // MARK: - setInAppMessageInsets
+
+    func test_setInAppMessageInsets_negativeOrNonFinite_rejects() {
+        for (top, bottom) in [(-1.0, 0.0), (0.0, -0.5), (Double.nan, 0.0), (0.0, Double.infinity)] {
+            let (resolve, reject, get) = makeBlocks()
+            bridge.setInAppMessageInsets(top, bottom: bottom, resolve: resolve, reject: reject)
+            XCTAssertEqual(get().code, "400", "top \(top), bottom \(bottom)")
+        }
+    }
+
+    func test_setInAppMessageInsets_validValues_resolveTrue() {
+        for (top, bottom) in [(8.0, 64.0), (0.0, 0.0)] {
+            var resolved: Any?
+            bridge.setInAppMessageInsets(
+                top, bottom: bottom,
+                resolve: { resolved = $0 },
+                reject: { code, _, _ in XCTFail("unexpected reject \(code ?? "")") })
+            XCTAssertEqual(resolved as? Bool, true)
+        }
+        // Leave the SDK on the standard layout for other tests.
+        PushEngage.setIAMInsetsProvider(nil)
     }
 }

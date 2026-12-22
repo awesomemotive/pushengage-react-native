@@ -20,11 +20,12 @@ const mockModule = {
   // Sync returns
   setAppId: jest.fn(),
   setEnvironment: jest.fn(),
-  getSdkVersion: jest.fn(() => '1.1.0'),
+  getSdkVersion: jest.fn(() => '1.2.0'),
   enableLogging: jest.fn(),
   setBadgeCount: jest.fn(),
   setFcmConfigErrorListenerEnabled: jest.fn(),
   setIAMCustomActionHandlerEnabled: jest.fn(),
+  setNotificationOpenedListenerEnabled: jest.fn(),
   getNotificationPermissionStatus: jest.fn(() => 'granted'),
 
   // Promise returns — default to resolved with a sensible value so any test
@@ -57,12 +58,17 @@ const mockModule = {
   runConfigValidation: jest.fn(async () => true),
   getInitialNotification: jest.fn(async () => null),
   triggerIAMEvent: jest.fn(async () => 'ok'),
+  setInAppMessageInsets: jest.fn(async () => true),
+  setLogLevel: jest.fn(async () => true),
+  setLogHandlerEnabled: jest.fn(async () => true),
 
   // EventEmitter pass-throughs. The default returns a subscription whose
   // remove() is a jest.fn so tests can assert it was called.
   onValueChanged: jest.fn(() => ({ remove: jest.fn() })),
   onFcmConfigError: jest.fn(() => ({ remove: jest.fn() })),
   onIAMCustomAction: jest.fn(() => ({ remove: jest.fn() })),
+  onNotificationOpened: jest.fn(() => ({ remove: jest.fn() })),
+  onLog: jest.fn(() => ({ remove: jest.fn() })),
 };
 
 export default mockModule;

@@ -1,6 +1,12 @@
 #import "PushengageReactNative.h"
 #import "generated/RNPushengageReactNativeSpec/RNPushengageReactNativeSpec.h"
+// The Swift header sits in the framework when the app uses `use_frameworks!`
+// (required for the iOS SDK's Swift package), and next to the sources otherwise.
+#if __has_include(<pushengage_react_native/pushengage_react_native-Swift.h>)
+#import <pushengage_react_native/pushengage_react_native-Swift.h>
+#else
 #import "pushengage_react_native-Swift.h"
+#endif
 
 @implementation PushengageReactNative {
   PushEngageReactNative *pushengageModule;
@@ -10,20 +16,38 @@
   self = [super init];
   if (self) {
     pushengageModule = [[PushEngageReactNative alloc] init];
-    ;
-
-    [pushengageModule setCallbackWithCallback:^(
-                          NSDictionary<NSString *, NSString *> *_Nonnull data) {
-      [self emitOnValueChanged:(data)];
-    }];
-
-    [pushengageModule
-        setIAMCustomActionCallbackWithCallback:^(
-            NSDictionary<NSString *, id> *_Nonnull data) {
-          [self emitOnIAMCustomAction:(data)];
-        }];
   }
   return self;
+}
+
+// React Native installs the event emitter only after -init returns. Wiring
+// the callbacks in -init let MessageBuffer replay queued notification opens
+// (the SDK flushes them synchronously when the open handler is set) into an
+// empty emitter, which aborts the app with std::bad_function_call. Until
+// this runs, MessageBuffer keeps deliveries queued.
+- (void)setEventEmitterCallback:
+    (EventEmitterCallbackWrapper *)eventEmitterCallbackWrapper {
+  [super setEventEmitterCallback:eventEmitterCallbackWrapper];
+
+  __weak __typeof(self) weakSelf = self;
+  [pushengageModule setCallbackWithCallback:^(
+                        NSDictionary<NSString *, NSString *> *_Nonnull data) {
+    [weakSelf emitOnValueChanged:(data)];
+  }];
+
+  [pushengageModule
+      setIAMCustomActionCallbackWithCallback:^(
+          NSDictionary<NSString *, id> *_Nonnull data) {
+        [weakSelf emitOnIAMCustomAction:(data)];
+      }];
+
+  // Taps are only forwarded once JS calls
+  // setNotificationOpenedListenerEnabled(true), after its first listener.
+  [pushengageModule
+      setNotificationOpenedCallbackWithCallback:^(
+          NSDictionary<NSString *, id> *_Nonnull data) {
+        [weakSelf emitOnNotificationOpened:(data)];
+      }];
 }
 
 RCT_EXPORT_MODULE()
@@ -235,6 +259,32 @@ RCT_EXPORT_MODULE()
                          parameters:parameters
                             resolve:resolve
                              reject:reject];
+}
+
+- (void)setNotificationOpenedListenerEnabled:(BOOL)enabled {
+  [pushengageModule setNotificationOpenedListenerEnabled:enabled];
+}
+
+- (void)setLogLevel:(NSString *)level
+            resolve:(RCTPromiseResolveBlock)resolve
+             reject:(RCTPromiseRejectBlock)reject {
+  [pushengageModule setLogLevel:level resolve:resolve reject:reject];
+}
+
+- (void)setLogHandlerEnabled:(BOOL)enabled
+                     resolve:(RCTPromiseResolveBlock)resolve
+                      reject:(RCTPromiseRejectBlock)reject {
+  [pushengageModule setLogHandlerEnabled:enabled resolve:resolve reject:reject];
+}
+
+- (void)setInAppMessageInsets:(double)top
+                       bottom:(double)bottom
+                      resolve:(RCTPromiseResolveBlock)resolve
+                       reject:(RCTPromiseRejectBlock)reject {
+  [pushengageModule setInAppMessageInsets:top
+                                   bottom:bottom
+                                  resolve:resolve
+                                   reject:reject];
 }
 
 @end

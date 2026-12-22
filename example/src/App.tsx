@@ -202,6 +202,7 @@ const PushEngageScreen = () => {
   const valueChangedRef = React.useRef<null | EventSubscription>(null);
   const fcmErrorRef = React.useRef<null | EventSubscription>(null);
   const iamCustomActionRef = React.useRef<null | EventSubscription>(null);
+  const notificationOpenedRef = React.useRef<null | EventSubscription>(null);
 
   useEffect(() => {
     DemoPrefs.getAppId().then(setAppId);
@@ -221,6 +222,18 @@ const PushEngageScreen = () => {
       SdkEventLog.success(
         'In-app custom action',
         `${action.actionId}\n${JSON.stringify(action.parameters, null, 2)}`
+      );
+    });
+
+    notificationOpenedRef.current = PushEngage.onNotificationOpened(opened => {
+      const what =
+        opened.actionType === 'taken' ? `button ${opened.actionId}` : 'body';
+      SdkEventLog.info(
+        `Notification tapped: ${what}`,
+        `id: ${opened.notificationId}\n` +
+          `url: ${opened.url}\n` +
+          `urlOpenedBySdk: ${opened.urlOpenedBySdk}\n` +
+          `additionalData: ${JSON.stringify(opened.additionalData)}`
       );
     });
 
@@ -247,6 +260,8 @@ const PushEngageScreen = () => {
       fcmErrorRef.current = null;
       iamCustomActionRef.current?.remove();
       iamCustomActionRef.current = null;
+      notificationOpenedRef.current?.remove();
+      notificationOpenedRef.current = null;
       unsubscribe();
     };
   }, []);

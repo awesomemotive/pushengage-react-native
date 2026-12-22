@@ -10,11 +10,15 @@ require Pod::Executable.execute_command('node', ['-p',
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
-linkage = ENV['USE_FRAMEWORKS']
-if linkage != nil
-  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
-  use_frameworks! :linkage => linkage.to_sym
-end
+# pushengage-react-native gets the PushEngage iOS SDK (1.2.0+) through Swift
+# Package Manager (React Native's spm_dependency), which works with any
+# linkage; dynamic is the default here and USE_FRAMEWORKS=static overrides it.
+# This app's AppDelegate is Objective-C, so a static build on Xcode 27 with the
+# Metal Toolchain installed also needs the Library Search Paths entry from the
+# README's "iOS: Swift Package Manager" section.
+linkage = ENV['USE_FRAMEWORKS'] || 'dynamic'
+Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
+use_frameworks! :linkage => linkage.to_sym
 
 # RN 0.86 prebuilt frameworks (RCT_USE_PREBUILT_RNCORE / RCT_USE_RN_DEP) are
 # left at their defaults (both enabled) — the standard configuration for new
@@ -24,11 +28,11 @@ end
 # "dyld: Library not loaded: @rpath/ReactNativeDependencies.framework".
 # Disable BOTH (set each to '0') or NEITHER.
 
-# PushEngage iOS SDK — published pods. The SDK is split into two pods:
-# 'PushEngage' (app target) and 'PushEngageExtension' (extension-safe core,
-# linked by the extension targets below). Keep in step with
-# pushengage-react-native.podspec's `s.dependency 'PushEngage'`.
-pushengage_ios_sdk_version = '1.1.0'
+# The PushEngage iOS SDK is not a pod any more (1.2.0+ ships through Swift
+# Package Manager only). The app target gets it through the
+# pushengage-react-native pod's spm_dependency; the Notification Service and
+# Content Extensions link the PushEngageExtension package product directly in
+# PushengageReactNativeExample.xcodeproj, so they are not in this Podfile.
 
 target 'PushengageReactNativeExample' do
   config = use_native_modules!
@@ -39,16 +43,13 @@ target 'PushengageReactNativeExample' do
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
-  pod 'PushEngage', pushengage_ios_sdk_version
-  pod 'PushEngageExtension', pushengage_ios_sdk_version
-
   # Opt into the bridge's unit-test target. Autolinking via use_native_modules!
   # doesn't pass :testspecs through; this explicit declaration adds it. After
   # pod-install you can run the suite with:
   #   xcodebuild test -scheme pushengage-react-native-Unit-Tests \
   #     -workspace PushengageReactNativeExample.xcworkspace \
   #     -destination 'platform=iOS Simulator,name=iPhone 16'
-  pod 'pushengage-react-native', :path => '../..', :testspecs => ['Tests']
+  pod 'pushengage-react-native', :path => '../..', :testspecs => ['Tests'], :appspecs => ['TestHost']
 
   target 'PushengageReactNativeExampleTests' do
     inherit! :complete
@@ -78,31 +79,40 @@ target 'PushengageReactNativeExample' do
     
       installer.pods_project.targets.each do |target|
         target.build_configurations.each do |config|
-          # Xcode 26 dropped libswiftCompatibility56.a from its toolchain, so
-          # any pod with deployment_target < iOS 16 fails to link (Swift 5.7
-          # runtime ships natively in iOS 16; below that the back-deploy lib
-          # is required and now missing). The native PushEngage podspecs are
-          # still pinned to iOS 12; we bump only the Swift pods (and the test
-          # targets that link them) to the empirical minimum that builds on
-          # Xcode 26. 16.0 is the floor — going lower reintroduces the
-          # missing-lib link error; going higher is unnecessary churn.
-          # Xcode ≤ 25 still ships the compat libs, so the override is
-          # effectively a no-op there.
-          if ['PushEngage', 'PushEngageExtension', 'pushengage-react-native', 'pushengage-react-native-Unit-Tests', 'AppHost-pushengage-react-native-Unit-Tests'].include?(target.name)
+          # Swift code built for iOS below 16 links against
+          # libswiftCompatibility56.a, which CocoaPods finds through
+          # $(TOOLCHAIN_DIR)/usr/lib/swift/$(PLATFORM_NAME). On Xcode 26 and
+          # later with the Metal Toolchain installed, TOOLCHAIN_DIR points at
+          # the Metal toolchain, which has no Swift libraries, so those pods
+          # fail to link (Xcode's default toolchain still ships the library).
+          # We bump only the Swift pods (and the test targets that link them)
+          # to iOS 16.0, the empirical minimum that links; going lower brings
+          # the error back, going higher is unnecessary churn. Without the
+          # Metal Toolchain the override changes nothing.
+          if ['pushengage-react-native', 'pushengage-react-native-Unit-Tests', 'pushengage-react-native-TestHost', 'AppHost-pushengage-react-native-Unit-Tests'].include?(target.name)
             config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '16.0'
           end
 
           # Xcode 27 rejects any target below iOS 15.0 outright. Resource-bundle
-          # targets (e.g. PushEngage-PushEngageResources, which inherits the
-          # podspec's 13.0) are not in the list above, so apply a floor to all.
+          # targets that inherit an older podspec deployment target are not in
+          # the list above, so apply a floor to all.
           if config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0
             config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+          end
+
+          # React Native 0.86's prebuilt React.framework keeps the typeinfo and
+          # VTTs of Props, BaseViewProps and YogaStylableProps local. At -O0
+          # the third-party component code in ReactCodegen (picker, screens)
+          # references them, so its dynamic framework fails to link in Debug.
+          # With -Os, as in Release, those references are not emitted.
+          if target.name == 'ReactCodegen' && config.name == 'Debug'
+            config.build_settings['GCC_OPTIMIZATION_LEVEL'] = 's'
           end
 
           # NOTE: the 0.1.0-era APPLICATION_EXTENSION_API_ONLY=NO diagnostic
           # override is gone: SDK 1.0.0 removed that conditional-compilation
           # mechanism entirely by splitting app-only code into the 'PushEngage'
-          # pod (app target only) and extension-safe code into
+          # module (app target only) and extension-safe code into
           # 'PushEngageExtension', so no build-setting override is needed.
         end
       end
@@ -166,14 +176,4 @@ target 'PushengageReactNativeExample' do
         end
       end
   end
-end
-
-# Per the 1.0.0 migration, extension targets link only the extension-safe
-# 'PushEngageExtension' pod (not the full app-side 'PushEngage' pod).
-target 'NotificationServiceExtension' do
-  pod 'PushEngageExtension', pushengage_ios_sdk_version
-end
-
-target 'NotificationContentExtension' do
-  pod 'PushEngageExtension', pushengage_ios_sdk_version
 end

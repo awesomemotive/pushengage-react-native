@@ -2,6 +2,103 @@
 
 All notable changes to `@pushengage/pushengage-react-native` are documented here.
 
+## [1.2.0]
+
+Stability fixes for Android and iOS, plus a payload shape fix for notification events. On iOS the
+native SDK now comes through Swift Package Manager (see Changed).
+
+### Added
+
+- **`setInAppMessageInsets({ top, bottom })`** keeps top and bottom banner in-app messages clear of
+  your app's navigation, such as a tab bar, by adding fixed extra space (iOS points, Android dp).
+  Works on Android, where values are rounded to whole dp and capped at half the screen height, and
+  on iOS.
+- **`onNotificationOpened(listener)`.** Delivers every notification tap as a `NotificationOpened`:
+  whether the body or a button was tapped (`actionType`, `actionId`), the link of what was tapped
+  (`url`), whether the SDK already opened that link (`urlOpenedBySdk`), and the notification's ID,
+  title, body and additional data. Unlike `onValueChanged`, it also sees links the SDK opened in the
+  browser and taps with no link. Taps before the first listener, such as the one that launched the
+  app, are kept (up to 32). Sponsored notifications are not delivered.
+- **`setLogLevel(level)` and `setLogHandler(handler)` (Android).** Set how much the native SDK logs
+  (`'verbose'` to `'none'`), and send its log lines (level, tag, message, error) to your JS code
+  instead of logcat; pass `null` to go back to logcat. On iOS both resolve `false`: the iOS SDK has
+  only `enableLogging`.
+- New exported types: `InAppMessageInsets`, `NotificationOpened`, `NotificationActionType`,
+  `PushEngageLogLevel` and `PushEngageLogRecord`.
+
+### Fixed
+
+- **Android: the SDK builds on React Native 0.89 and later.** 1.1.0 failed to compile on React
+  Native 0.89+ (Kotlin 2.3) with `Function invocation 'getCurrentActivity()' expected` in
+  `PushengageReactNativeModule.kt`. `requestNotificationPermission` and `subscribe` now get the
+  activity through `reactApplicationContext.currentActivity`, which builds on every supported React
+  Native version.
+- **Android: crash when the SDK reports an empty success response.** `sendGoal`, `sendTriggerEvent`,
+  `addAlert` and `automatedNotification` crashed the app when the server answered with an empty body
+  (HTTP 204 or a JSON `null`), and several methods crashed when a network error had no message.
+  These now resolve or reject normally.
+- **Android: malformed deep-link intents are handled safely.** A deep-link intent whose `data` extra
+  is very deeply nested, over 16 KB, of an unexpected type or cannot be read is now delivered with
+  `data: {}` or ignored. When the extra cannot be read or is too large, a warning with an `[RN]`
+  prefix is logged under the `PushEngage` logcat tag.
+- **Android: taps the SDK does not open itself now reach `onValueChanged`.** For a notification with
+  no URL, a link type the SDK never opens (such as `content:`), or a link no app handles, the SDK
+  opens your app's launch screen. Before, the app opened but `onValueChanged` stayed silent.
+  `deepLink` is the notification's URL (`""` when it has none) and `data` is its additional data.
+  This applies while the app is running or in the background; a tap that starts the app from a
+  closed state is still not delivered on Android.
+- **iOS: crash at launch with several queued notification taps.** Tapping two or more notifications
+  before the app's JavaScript first loaded this package aborted the app. This is fixed: the first
+  tap is still returned by `getInitialNotification`, but taps delivered before your first
+  `onValueChanged` listener subscribes are not delivered to it.
+
+### Changed
+
+- **iOS: the native SDK comes through Swift Package Manager.** The PushEngage iOS SDK is not on
+  CocoaPods from 1.2.0 (CocoaPods trunk became read-only on December 2, 2026; 1.1.0 is the last
+  version there), so this package adds it with React Native's `spm_dependency`. You still run
+  `pod install`, and any Podfile linkage works: React Native's default without `use_frameworks!`,
+  static frameworks or dynamic frameworks. Remove any `pod 'PushEngage'` and
+  `pod 'PushEngageExtension'` lines from your `Podfile`, and add the `PushEngageExtension` product
+  of `https://github.com/awesomemotive/pushengage-ios-sdk.git` (Exact Version `1.3.0`) to your
+  Notification Service and Content Extension targets in Xcode. See the README's "iOS: Swift Package
+  Manager" section.
+- **Native SDKs updated to Android 1.2.0 and iOS 1.3.0.** These carry the native security and
+  crash-safety fixes: a bounded JSON parser for backend responses, notification-click URL scheme
+  checks (on Android, `content:`, `file:`, `intent:`, `javascript:`, `data:` and `android-app:`
+  links from a notification are no longer opened and your launch screen receives the URL instead;
+  `tel:`, `sms:`, `mailto:` and `market:` still open the way a browser opens them; the
+  notification's data now goes only to your own app), a locked-down In-App Messaging WebView
+  (campaign JavaScript, forms and `http` images no longer work on either platform; dashboard-built
+  messages are unaffected; YouTube videos play inside the message on iOS), no FCM token in logs,
+  safer handling of malformed backend responses, and on iOS, a failure result instead of an error
+  for NaN or infinite numbers in alert prices or attributes. The Android SDK now prints its logs
+  without opting in: the full DEBUG flow in debuggable builds, warnings and errors in release
+  builds; `enableLogging(false)` no longer silences it on Android. iOS 1.3.0 also makes In-App
+  Messaging work in apps that link PassKit (Apple Pay), and `logout(['profile_id'])` clears the
+  profile ID as expected.
+- **`onFcmConfigError` now reports more than Firebase errors (Android).** Native 1.2.0 sends App ID
+  and setup errors (`1xxx`), site or subscriber rejections by PushEngage (`2xxx`) and device
+  conflicts (`3004`, and `3003` in debuggable builds) through the same listener, alongside the
+  Firebase codes `5001`–`5004`, and `message` is now three lines: what happened, a `Fix:` line and a
+  `Docs:` link. If your app treats every event as a Firebase misconfiguration, check `code` first.
+  Being offline, notification permission not granted and notifications switched off are never
+  reported.
+- **`onFcmConfigError` now receives errors reported before your first listener (Android).** Errors
+  such as an App ID problem found by a `setAppId` call at startup used to be dropped when no
+  listener had subscribed yet. The native SDK now keeps the 32 most recent and this package delivers
+  them when you first subscribe.
+- **`onValueChanged` and `getInitialNotification` never send `null` fields.** `deepLink` is now `""`
+  (not `null`) when a notification has no URL, and `data` is always an object (`{}` when there is
+  none) on both platforms. Code that checked `deepLink === null` should check for an empty string
+  instead.
+- On Android, `onValueChanged` also fires for deep links that did not come from a PushEngage
+  notification; treat `deepLink` and `data` as untrusted input. For those links `data` values keep
+  their JSON types, as in 1.1.0: numbers (including integers above 2^31, now delivered instead of
+  dropped) and booleans arrive as such, while nested objects, arrays and JSON `null` are omitted.
+- On Android the wrapper logs a warning under the `PushEngage` tag, prefixed `[RN]`, when it drops a
+  deep link's data or the link itself.
+
 ## [1.1.0]
 
 Adds In-App Messaging and raises the minimum iOS version to 15.0.

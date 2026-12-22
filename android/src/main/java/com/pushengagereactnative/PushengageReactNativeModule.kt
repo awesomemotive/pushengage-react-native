@@ -2,8 +2,10 @@ package com.pushengagereactnative
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.activity.ComponentActivity
 import com.facebook.react.bridge.ActivityEventListener
 import com.facebook.react.bridge.Arguments
@@ -16,11 +18,15 @@ import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.annotations.ReactModule
 import com.pushengage.pushengage.Callbacks.FcmConfigErrorListener
+import com.pushengage.pushengage.Callbacks.PushEngageLogHandler
+import com.pushengage.pushengage.Callbacks.PushEngageNotificationOpenHandler
 import com.pushengage.pushengage.Callbacks.PushEngagePermissionCallback
 import com.pushengage.pushengage.Callbacks.PushEngageResponseCallback
 import com.pushengage.pushengage.PushEngage
 import com.pushengage.pushengage.helper.PEConstants
 import com.pushengage.pushengage.helper.PEPrefs
+import com.pushengage.pushengage.iam.PEIAMInsets
+import com.pushengage.pushengage.iam.PEIAMInsetsProvider
 import com.pushengage.pushengage.iam.action.IAMCustomActionHandler
 import com.pushengage.pushengage.model.request.AddDynamicSegmentRequest
 import com.pushengage.pushengage.model.request.Goal
@@ -36,8 +42,100 @@ import java.util.Locale
 class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
         NativePushengageReactNativeSpec(reactContext), ActivityEventListener {
 
+  // onNotificationOpened replay: taps wait here until JS subscribes (index.tsx
+  // calls setNotificationOpenedListenerEnabled(true) on the first listener).
+  // Declared before init, because the SDK can hand over kept taps while the
+  // handler is being set.
+  private val notificationOpenedLock = Any()
+  private var notificationOpenedForwarding = false
+  private val pendingNotificationOpens = ArrayDeque<Map<String, Any>>()
+
+  // Native SDK log lines for a JS log handler. The SDK calls this
+  // synchronously on whichever thread logged. Uses android.util.Log only for
+  // its own failures, so it can never log through itself.
+  private val logHandler = PushEngageLogHandler { level, tag, message, throwable ->
+    try {
+      emitOnLog(
+              Arguments.createMap().apply {
+                putString("level", level.name.lowercase(Locale.ROOT))
+                putString("tag", tag)
+                putString("message", message)
+                if (throwable != null) putString("error", Log.getStackTraceString(throwable))
+              }
+      )
+    } catch (e: RuntimeException) {
+      Log.w(LOG_TAG, "[RN] Could not forward a log line to JS", e)
+    }
+  }
+
   init {
     reactContext.addActivityEventListener(this)
+
+    // Every notification tap, with its link and whether the SDK opened it.
+    // The SDK keeps taps that arrive before a handler is set (such as the tap
+    // that started the app) and hands them over on the main thread.
+    PushEngage.setNotificationOpenHandler(
+            PushEngageNotificationOpenHandler { result ->
+              deliverNotificationOpened(NotificationOpenedMapper.fields(result))
+            }
+    )
+  }
+
+  private fun deliverNotificationOpened(fields: Map<String, Any>) {
+    synchronized(notificationOpenedLock) {
+      if (notificationOpenedForwarding) {
+        emitNotificationOpened(fields)
+      } else {
+        if (pendingNotificationOpens.size >= MAX_PENDING_EVENTS) pendingNotificationOpens.removeFirst()
+        pendingNotificationOpens.addLast(fields)
+      }
+    }
+  }
+
+  // Emits inside the lock so queued taps reach JS before newer ones.
+  override fun setNotificationOpenedListenerEnabled(enabled: Boolean) {
+    synchronized(notificationOpenedLock) {
+      notificationOpenedForwarding = enabled
+      if (!enabled) return
+      val queued = pendingNotificationOpens.toList()
+      pendingNotificationOpens.clear()
+      queued.forEach { emitNotificationOpened(it) }
+    }
+  }
+
+  private fun emitNotificationOpened(fields: Map<String, Any>) {
+    try {
+      emitOnNotificationOpened(convertMapToWritable(fields))
+    } catch (e: RuntimeException) {
+      Log.w(LOG_TAG, "[RN] Could not deliver a notification tap to JS", e)
+    }
+  }
+
+  override fun setLogLevel(level: String?, promise: Promise?) {
+    val parsed = LogLevelMapper.map(level)
+    if (parsed == null) {
+      promise?.reject("400", "Unknown log level: $level")
+      return
+    }
+    PushEngage.setLogLevel(parsed)
+    promise?.resolve(true)
+  }
+
+  override fun setLogHandlerEnabled(enabled: Boolean, promise: Promise?) {
+    PushEngage.setLogHandler(if (enabled) logHandler else null)
+    promise?.resolve(true)
+  }
+
+  override fun invalidate() {
+    // The SDK keeps later taps until a handler is set again, and logs go back
+    // to logcat: nothing can receive either once the module is gone.
+    PushEngage.setNotificationOpenHandler(null)
+    PushEngage.setLogHandler(null)
+    synchronized(notificationOpenedLock) {
+      notificationOpenedForwarding = false
+      pendingNotificationOpens.clear()
+    }
+    super.invalidate()
   }
 
   override fun setFcmConfigErrorListenerEnabled(enabled: Boolean) {
@@ -113,6 +211,21 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     )
   }
 
+  override fun setInAppMessageInsets(top: Double, bottom: Double, promise: Promise?) {
+    val insets = InAppMessageInsetsMapper.map(top, bottom)
+    if (insets == null) {
+      promise?.reject("400", "top and bottom must be finite and not negative")
+      return
+    }
+    // Fixed extra space in dp: the SDK applies top to top banners and bottom
+    // to bottom banners, and caps it at half the screen. 0 and 0 removes the
+    // provider: the standard layout.
+    PushEngage.setIAMInsetsProvider(
+            if (insets == PEIAMInsets.ZERO) null else PEIAMInsetsProvider { insets }
+    )
+    promise?.resolve(true)
+  }
+
   override fun getName(): String {
     return NAME
   }
@@ -161,14 +274,14 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     PushEngage.automatedNotification(
             TriggerStatusMapper.map(status),
             object : PushEngageResponseCallback {
-              override fun onSuccess(responseObject: Any) {
+              override fun onSuccess(responseObject: Any?) {
                 promise?.resolve(
                         "Automated notification ${if (status) "enabled" else "disabled"} successfully"
                 )
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Trigger enabled failed")
               }
             }
     )
@@ -187,12 +300,12 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     PushEngage.sendTriggerEvent(
             triggerCampaign,
             object : PushEngageResponseCallback {
-              override fun onSuccess(responseObject: Any) {
+              override fun onSuccess(responseObject: Any?) {
                 promise?.resolve("Trigger sent successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Trigger sending failed")
               }
             }
     )
@@ -224,12 +337,12 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     PushEngage.sendGoal(
             goal,
             object : PushEngageResponseCallback {
-              override fun onSuccess(responseObject: Any) {
+              override fun onSuccess(responseObject: Any?) {
                 promise?.resolve("Goal sent successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Goal sending failed")
               }
             }
     )
@@ -278,12 +391,12 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     PushEngage.addAlert(
             alert,
             object : PushEngageResponseCallback {
-              override fun onSuccess(responseObject: Any) {
+              override fun onSuccess(responseObject: Any?) {
                 promise?.resolve("Alert added successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Alert sending failed")
               }
             }
     )
@@ -313,8 +426,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                       }
                     }
 
-                    override fun onFailure(errorCode: Int, errorMessage: String) {
-                      promise?.reject(errorCode.toString(), errorMessage)
+                    override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                      promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed retrieving subscriber details")
                     }
                   }
           )
@@ -330,7 +443,7 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
   }
 
   override fun requestNotificationPermission(promise: Promise?) {
-    val activity = currentActivity
+    val activity = reactApplicationContext.currentActivity
 
     if (activity == null) {
       promise?.reject("ACTIVITY_NOT_AVAILABLE", "Activity not available")
@@ -419,7 +532,7 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
   }
 
   override fun subscribe(promise: Promise?) {
-    val activity = currentActivity
+    val activity = reactApplicationContext.currentActivity
     if (activity == null) {
       promise?.reject("ACTIVITY_NOT_AVAILABLE", "Activity not available")
       return
@@ -448,6 +561,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
       when (value) {
         is String -> writableMap.putString(key.toString(), value)
         is Int -> writableMap.putInt(key.toString(), value)
+        // org.json and Gson return Long for integers above Int.MAX_VALUE.
+        is Long -> writableMap.putDouble(key.toString(), value.toDouble())
         is Double -> writableMap.putDouble(key.toString(), value)
         is Boolean -> writableMap.putBoolean(key.toString(), value)
         is Map<*, *> -> writableMap.putMap(key.toString(), convertMapToWritable(value))
@@ -472,8 +587,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 }
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to retrieve subscriber attributes")
               }
             }
     )
@@ -488,8 +603,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 promise?.resolve("Subscriber added to segment(s) successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to add subscriber to segment")
               }
             }
     )
@@ -504,8 +619,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 promise?.resolve("Subscriber removed from segment(s) successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to remove subscriber from segment(s)")
               }
             }
     )
@@ -533,8 +648,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 promise?.resolve("Subscriber added to dynamic segment successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to add subscriber to dynamic segment(s)")
               }
             }
     )
@@ -551,8 +666,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                   promise?.resolve("Subscriber attribute(s) added successfully")
                 }
 
-                override fun onFailure(errorCode: Int, errorMessage: String) {
-                  promise?.reject(errorCode.toString(), errorMessage)
+                override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                  promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to add subscriber attribute(s)")
                 }
               }
       )
@@ -570,8 +685,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 promise?.resolve("Subscriber attribute(s) deleted successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to delete subscriber attribute(s)")
               }
             }
     )
@@ -585,8 +700,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                 promise?.resolve("Profile Id added successfully")
               }
 
-              override fun onFailure(errorCode: Int, errorMessage: String) {
-                promise?.reject(errorCode.toString(), errorMessage)
+              override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to add profile Id")
               }
             }
     )
@@ -603,8 +718,8 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
                   promise?.resolve("Subscriber attribute(s) set successfully")
                 }
 
-                override fun onFailure(errorCode: Int, errorMessage: String) {
-                  promise?.reject(errorCode.toString(), errorMessage)
+                override fun onFailure(errorCode: Int?, errorMessage: String?) {
+                  promise?.reject(errorCode?.toString() ?: "FAILURE", errorMessage ?: "Failed to set subscriber attribute(s)")
                 }
               }
       )
@@ -719,31 +834,74 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
     handleIntent(intent)
   }
 
+  // Any app on the device can send an intent to the host's exported
+  // activity, so nothing read from it may throw out of onNewIntent: React
+  // Native rethrows there and the host app crashes.
   private fun handleIntent(intent: Intent) {
-    val action = intent.action
-    val data = intent.data
-    if (Intent.ACTION_VIEW == action && data != null) {
-      val deepLink = data.toString()
-      val additionalData = intent.extras?.get("data")
-      val additionalDataMap: Map<out Any, Any> = if (additionalData is String) {
-        try {
-          val jsonObject = JSONObject(additionalData)
-          jsonObject.keys().asSequence().associateWith { jsonObject.get(it) }
-        } catch (e: Exception) {
-          emptyMap<Any, Any>()
+    try {
+      when (intent.action) {
+        Intent.ACTION_VIEW -> handleDeepLinkIntent(intent)
+        // A tap whose URL the SDK does not open (none, a blocked scheme, or
+        // one no app handles) starts the app's launch intent with the URL and
+        // data as extras. A plain launcher start has neither.
+        Intent.ACTION_MAIN -> {
+          if (!intent.hasExtra(PEConstants.URL_EXTRA) && !intent.hasExtra(PEConstants.DATA_EXTRA)) return
+          val url = try {
+            intent.getStringExtra(PEConstants.URL_EXTRA)
+          } catch (e: RuntimeException) {
+            null
+          }
+          val writableMap =
+                  Arguments.createMap().apply {
+                    putString("deepLink", url ?: "")
+                    putMap("data", convertMapToWritable(LaunchIntentDataMapper.toStringMap(readLaunchData(intent))))
+                  }
+          emitOnValueChanged(writableMap)
         }
-      } else {
-        emptyMap<Any, Any>()
       }
-
-      val writableMap =
-              Arguments.createMap().apply {
-                putString("deepLink", deepLink)
-                additionalData?.let { putMap("data", convertMapToWritable(additionalDataMap)) }
-              }
-      emitOnValueChanged(writableMap)
+    } catch (e: RuntimeException) {
+      // Drop a malformed intent rather than crash the host app.
+      Log.w(LOG_TAG, "[RN] Dropped a deep-link intent that could not be delivered to JS", e)
     }
   }
+
+  private fun handleDeepLinkIntent(intent: Intent) {
+    val data = intent.data ?: return
+    // getStringExtra never hands back a non-String value, but unparceling
+    // an extra of a class this app lacks still throws, so a bad extra just
+    // means no data.
+    val rawData = try {
+      intent.getStringExtra("data")
+    } catch (e: RuntimeException) {
+      Log.w(LOG_TAG, "[RN] Could not read the deep-link data extra; delivering the link with data {}", e)
+      null
+    }
+    if (rawData != null && rawData.length > NotificationDataParser.MAX_CHARS) {
+      Log.w(LOG_TAG, "[RN] Deep-link data extra is over ${NotificationDataParser.MAX_CHARS} chars (${rawData.length}); delivering the link with data {}")
+    }
+    val writableMap =
+            Arguments.createMap().apply {
+              putString("deepLink", data.toString())
+              // Always send data: the JS type promises a map. An intent
+              // without the extra (or with a bad one) gets an empty map.
+              putMap("data", convertMapToWritable(rawData?.let { NotificationDataParser.parse(it) } ?: emptyMap<String, Any>()))
+            }
+    emitOnValueChanged(writableMap)
+  }
+
+  @Suppress("DEPRECATION")
+  private fun readLaunchData(intent: Intent): Any? =
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // Checks the class before deserializing anything.
+        intent.getSerializableExtra(PEConstants.DATA_EXTRA, HashMap::class.java)
+      } else {
+        intent.getSerializableExtra(PEConstants.DATA_EXTRA)
+      }
+    } catch (e: RuntimeException) {
+      Log.w(LOG_TAG, "[RN] Could not read the launch intent's data extra; delivering the tap with data {}", e)
+      null
+    }
 
   private fun getAlertType(type: String): PushEngage.TriggerAlertType =
     TriggerAlertTypeMapper.map(type)
@@ -751,8 +909,15 @@ class PushengageReactNativeModule(reactContext: ReactApplicationContext) :
   companion object {
     const val NAME = "PushengageReactNative"
 
+    // Same tag as the native SDK, so wrapper warnings show up next to its logs.
+    private const val LOG_TAG = "PushEngage"
+
     // Bridge version reported to the backend via setWrapperVersion and
     // returned from getSdkVersion. Kept in sync with package.json.
-    private const val WRAPPER_VERSION = "1.1.0"
+    private const val WRAPPER_VERSION = "1.2.0"
+
+    // Cap on taps kept before JS subscribes: an app that never listens must
+    // not keep them for the process lifetime. Oldest drop first.
+    private const val MAX_PENDING_EVENTS = 32
   }
 }

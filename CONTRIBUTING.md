@@ -113,6 +113,16 @@ code, and [Jest](https://jestjs.io/) for testing.
 
 Our pre-commit hooks verify that the linter and tests pass when committing.
 
+Native unit tests run from the example app:
+
+- Android (JVM):
+  `cd example/android && ./gradlew :pushengage_pushengage-react-native:testDebugUnitTest`
+- iOS (XCTest, in the `TestHost` app spec): after `pod install` in `example/ios`, run
+  `xcodebuild test -workspace PushengageReactNativeExample.xcworkspace -scheme pushengage-react-native-Unit-Tests -destination 'platform=iOS Simulator,name=<simulator>'`.
+  The test target links React Native's prebuilt core frameworks, so it needs the prebuilt core that
+  the example app (React Native 0.86) uses; it does not link on 0.78-0.80 or with React Native built
+  from source.
+
 ### Publishing to npm
 
 We use [release-it](https://github.com/release-it/release-it) to make it easier to publish new

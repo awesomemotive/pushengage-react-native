@@ -8,12 +8,17 @@
 import Foundation
 import PushEngage
 import React
+import UIKit
 
 @objc(PushEngageReactNative)
 public class PushEngageReactNative: NSObject {
 
     // Cold-boot replay: see MessageBuffer.swift for the rationale.
     let buffer = MessageBuffer()
+    // Replay queue for onNotificationOpened: keeps every tap until JS
+    // listens, the cold-boot one included.
+    let openBuffer = MessageBuffer(capturesInitial: false)
+    private var notificationOpenedCallback: (([String: Any]) -> Void)?
 
     @objc public override init() {
         super.init()
@@ -23,20 +28,18 @@ public class PushEngageReactNative: NSObject {
         PushEngage.setWrapperVersion(PushEngageReactNative.wrapperVersion)
         PushEngage.setNotificationOpenHandler { [weak self] (result) in
             guard let self = self else { return }
-            let additionalData: [String: String]? = result.notification.additionalData
-            //Deeplink - trigger
-            let deeplink = result.notificationAction.actionID
-            let arguments: [String: Any] = [
-                "deepLink": deeplink as Any, "data": additionalData as Any,
-            ]
-            self.buffer.deliver(arguments)
+            self.buffer.deliver(
+                NotificationOpenPayload.arguments(
+                    deepLink: result.notificationAction.actionID,
+                    data: result.notification.additionalData))
+            self.openBuffer.deliver(NotificationOpenedPayload.payload(for: result))
         }
     }
 
     // Bridge version — kept in sync with the npm package version via the
     // package.json bump. Reported to the backend via setWrapperVersion and
     // returned from getSdkVersion below.
-    @objc public static let wrapperVersion: String = "1.1.0"
+    @objc public static let wrapperVersion: String = "1.2.0"
 
     @objc public func setCallback(callback: @escaping ([String: Any]) -> Void) {
         buffer.setCallback(callback)
@@ -46,10 +49,47 @@ public class PushEngageReactNative: NSObject {
         buffer.deliver(message)
     }
 
+    /// Set by the .mm once React Native has installed the event emitter.
+    @objc public func setNotificationOpenedCallback(
+        callback: @escaping ([String: Any]) -> Void
+    ) {
+        notificationOpenedCallback = callback
+    }
+
+    /// Starts forwarding taps to JS (replaying the kept ones), or stops it.
+    /// index.tsx enables it when the first onNotificationOpened listener
+    /// subscribes, so replayed taps have a listener to land on.
+    @objc public func setNotificationOpenedListenerEnabled(_ enabled: Bool) {
+        if enabled, let callback = notificationOpenedCallback {
+            openBuffer.setCallback(callback)
+        } else {
+            openBuffer.clearCallback()
+        }
+    }
+
+    /// The iOS SDK has no log levels, only enableLogging. false tells JS
+    /// nothing was applied.
+    @objc public func setLogLevel(
+        _ level: String,
+        resolve: @escaping RCTPromiseResolveBlock,
+        reject: @escaping RCTPromiseRejectBlock
+    ) {
+        resolve(false)
+    }
+
+    /// The iOS SDK has no log handler. false tells JS nothing was applied.
+    @objc public func setLogHandlerEnabled(
+        _ enabled: Bool,
+        resolve: @escaping RCTPromiseResolveBlock,
+        reject: @escaping RCTPromiseRejectBlock
+    ) {
+        resolve(false)
+    }
+
     // In-app message custom-action forwarding. No MessageBuffer-style replay
     // is needed here: custom actions only fire on user taps inside a
-    // displayed message, which cannot happen before the .mm init wires this
-    // callback (same call stack as module creation).
+    // displayed message, and the .mm wires this callback as soon as React
+    // Native installs the event emitter, before JS can show any message.
     private var iamCustomActionCallback: (([String: Any]) -> Void)?
     private var iamCustomActionForwardingEnabled = false
     private var iamCustomActionHandlerRegistered = false
@@ -98,6 +138,27 @@ public class PushEngageReactNative: NSObject {
                     nil)
             }
         }
+    }
+
+    /// Installs a native insets provider returning fixed values (JS can't
+    /// answer the SDK's synchronous provider). Both 0 removes it.
+    @objc public func setInAppMessageInsets(
+        _ top: Double, bottom: Double,
+        resolve: @escaping RCTPromiseResolveBlock,
+        reject: @escaping RCTPromiseRejectBlock
+    ) {
+        guard top.isFinite, bottom.isFinite, top >= 0, bottom >= 0 else {
+            reject("400", "top and bottom must be finite and not negative", nil)
+            return
+        }
+        if top == 0 && bottom == 0 {
+            PushEngage.setIAMInsetsProvider(nil)
+        } else {
+            let insets = UIEdgeInsets(
+                top: CGFloat(top), left: 0, bottom: CGFloat(bottom), right: 0)
+            PushEngage.setIAMInsetsProvider { _ in insets }
+        }
+        resolve(true)
     }
 
     @objc public func addAlert(

@@ -53,11 +53,46 @@ npm install @pushengage/pushengage-react-native
 yarn add @pushengage/pushengage-react-native
 ```
 
-For iOS, install the native pods:
+### iOS: Swift Package Manager
+
+From 1.2.0 the native PushEngage iOS SDK ships through Swift Package Manager only: CocoaPods trunk
+became read-only on December 2, 2026, and iOS SDK 1.1.0 is the last version on it. This package adds
+the SDK's Swift package to your Pods project with React Native's `spm_dependency`, so you still
+install it with CocoaPods:
 
 ```bash
 cd ios && pod install
 ```
+
+Xcode downloads the package from GitHub on the first build. Any Podfile linkage works, so you don't
+need to change your Podfile when upgrading from 1.1.0:
+
+- React Native's default, without `use_frameworks!`
+- `use_frameworks! :linkage => :static`, which React Native Firebase requires
+- `use_frameworks! :linkage => :dynamic`
+
+With Expo, the same goes for `useFrameworks` in
+[`expo-build-properties`](https://docs.expo.dev/versions/latest/sdk/build-properties/). Without
+dynamic frameworks, `pod install` prints an `[SPM] WARNING` that static linking "might cause linker
+errors"; it is React Native's general warning, and the setups above build and run.
+
+- **App target:** your `AppDelegate` can `import PushEngage` (Swift) or `@import PushEngage;`
+  (Objective-C); the SDK comes with this package. Don't also add the PushEngage package to the app
+  target, which would link a second copy. If an Objective-C `AppDelegate` fails with "include of
+  non-modular header inside framework module", set **Allow Non-modular Includes In Framework
+  Modules** (`CLANG_ALLOW_NON_MODULAR_INCLUDES_IN_FRAMEWORK_MODULES`) to `YES` for the app target.
+- **Objective-C `AppDelegate` without dynamic frameworks:** if linking fails with
+  `Undefined symbols` for `__swift_FORCE_LOAD_$_swiftCompatibility56`, add
+  `$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME)` to the app
+  target's **Library Search Paths**. This happens on Xcode 27 when the Metal Toolchain is installed:
+  it points `TOOLCHAIN_DIR`, which React Native's template uses for Swift's libraries, at a
+  toolchain without them. Apps with a Swift `AppDelegate` (React Native's template from 0.77) are
+  not affected.
+- **Notification Service and Content Extensions:** in Xcode choose **File > Add Package
+  Dependencies**, enter `https://github.com/awesomemotive/pushengage-ios-sdk.git`, set **Dependency
+  Rule** to **Exact Version** `1.3.0`, and add the **PushEngageExtension** product to each extension
+  target. Remove `pod 'PushEngageExtension'` (and `pod 'PushEngage'`) from your `Podfile`: don't
+  keep the SDK in CocoaPods for one target while another uses the Swift package.
 
 > **Prerequisites:** Firebase project (Android) + Apple Developer account (iOS). See the
 > [Getting Started Guide](https://www.pushengage.com/documentation/setting-up-react-native-app-push-notification-using-pushengage/)
@@ -105,6 +140,23 @@ if (initial) {
 }
 ```
 
+To see every notification tap, including the button that was tapped and the link the SDK opened, use
+`onNotificationOpened`. Taps that happen before you subscribe (for example the tap that launched the
+app) are kept, up to 32, and delivered when you first subscribe:
+
+```tsx
+const subscription = PushEngage.onNotificationOpened(opened => {
+  // opened.actionType is 'opened' for a tap on the body, or 'taken' for an
+  // action button (opened.actionId says which one). opened.url is the link of
+  // the tapped body or button, or null, and opened.urlOpenedBySdk says whether
+  // the SDK already opened it.
+  console.log(`Tapped ${opened.notificationId}: ${opened.url}`)
+})
+// Later: subscription.remove()
+```
+
+Taps on sponsored notifications are not delivered.
+
 ### 4. Send a Goal Event
 
 ```tsx
@@ -147,6 +199,15 @@ const subscription = PushEngage.onIAMCustomAction(({ actionId, parameters }) => 
 // Later: subscription.remove()
 ```
 
+To keep top and bottom banners clear of your own navigation (for example a tab bar), set extra space
+in points on iOS and dp on Android. It applies to every banner until you call it again; `{}`
+restores the standard layout. On Android values are rounded to whole dp and capped at half the
+screen height:
+
+```tsx
+const applied = await PushEngage.setInAppMessageInsets({ bottom: 56 })
+```
+
 > **Android 13+ note:** if your campaigns use the `request_notification_permission` action, no
 > host-app code is required. The SDK requests the permission through its own fragment (on
 > `ComponentActivity` hosts) or an invisible helper activity, receives the system result itself, and
@@ -168,9 +229,23 @@ const subscription = PushEngage.onIAMCustomAction(({ actionId, parameters }) => 
 | **Segments**         | `addSegment`, `removeSegment`, `addDynamicSegment`                                                            |
 | **Events**           | `sendTriggerEvent`, `sendGoal`, `trackEvent`, `addAlert`                                                      |
 | **Campaigns**        | `automatedNotification` (enable/disable)                                                                      |
-| **In-App Messaging** | `triggerIAMEvent`                                                                                             |
+| **In-App Messaging** | `triggerIAMEvent`, `setInAppMessageInsets`                                                                    |
 | **Notifications**    | `setBadgeCount`, `getInitialNotification` (cold-boot)                                                         |
-| **Listeners**        | `onValueChanged` (deep link / notification data), `onFcmConfigError`, `onIAMCustomAction`                     |
+| **Logging**          | `setLogLevel` (Android), `setLogHandler` (Android)                                                            |
+| **Listeners**        | `onValueChanged` (deep links), `onNotificationOpened` (every tap), `onFcmConfigError`, `onIAMCustomAction`    |
+
+**Logging (Android).** `setLogLevel` sets how much the native SDK logs, from `'verbose'` to
+`'none'`. `setLogHandler` sends the SDK's log lines to your JS code instead of logcat, for example
+to forward them to your own crash reporter; pass `null` to go back to logcat. On iOS both resolve
+`false` and `enableLogging` stays the only switch.
+
+```tsx
+await PushEngage.setLogLevel('info')
+await PushEngage.setLogHandler(record => {
+  // record.level, record.tag, record.message, and record.error (a stack trace or null)
+  myLogger.log(`${record.level} ${record.tag}: ${record.message}`)
+})
+```
 
 Full API reference:
 [React Native SDK Public APIs](https://pushengage.com/api/mobile-sdk/react-native-sdk)
@@ -204,7 +279,8 @@ The **`example/`** directory contains a complete React Native app demonstrating:
 - In-app messaging (trigger events, custom-action logging, database-state viewer)
 - Cold-boot notification capture and badge management
 
-To run the example:
+The example's iOS app uses dynamic frameworks and gets the iOS SDK (and `PushEngageExtension` for
+its extensions) through Swift Package Manager. To run the example:
 
 ```bash
 cd example
@@ -238,6 +314,29 @@ yarn android
 | Node.js      | 18+                |
 | Firebase     | Required (Android) |
 | APNs         | Required (iOS)     |
+
+### React Native 0.78 to 0.83.4 with Xcode 26.4 or later
+
+React Native before 0.83.5 bundles `fmt` 11, whose `consteval` code Xcode 26.4 and later (Apple
+clang 21) reject, so the iOS build fails inside React Native itself with
+`call to consteval function ... is not a constant expression`, with or without PushEngage. React
+Native 0.83.5 and later ship `fmt` 12 and are not affected. On an older version, add this at the
+start of the `post_install` block in `ios/Podfile`, then run `pod install` again:
+
+```ruby
+post_install do |installer|
+  # fmt 11 (React Native < 0.83.5) vs Xcode 26.4+: turn off its consteval checks.
+  fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+  if File.exist?(fmt_base) && File.read(fmt_base).include?('#  define FMT_USE_CONSTEVAL 1')
+    File.chmod(0644, fmt_base)
+    File.write(fmt_base, File.read(fmt_base).gsub('#  define FMT_USE_CONSTEVAL 1', '#  define FMT_USE_CONSTEVAL 0'))
+  end
+
+  # ...the rest of your post_install, e.g. react_native_post_install(...)
+end
+```
+
+A `-DFMT_USE_CONSTEVAL=0` build setting does not work: `fmt` 11 redefines it.
 
 ---
 

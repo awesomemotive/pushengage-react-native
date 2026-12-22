@@ -10,6 +10,12 @@ import type {
 export interface Spec extends TurboModule {
   /**
    * Event emitter for value changes.
+   *
+   * `deepLink` is `""` when the notification has no URL and `data` is `{}`
+   * when it has no additional data; neither is ever `null`. On Android this
+   * also fires for deep links that did not come from a PushEngage
+   * notification, so treat both fields as untrusted input; their `data`
+   * values keep their JSON types and may be numbers or booleans.
    */
   readonly onValueChanged: EventEmitter<{
     deepLink: string;
@@ -19,17 +25,17 @@ export interface Spec extends TurboModule {
   /**
    * **Android only.** Never fires on iOS — that platform has no FCM surface.
    *
-   * Event emitter for FCM config validation errors. Fires when the local
-   * Firebase configuration does not match the dashboard-side
-   * `firebase_sender_id` / `firebase_project_id`, or when the token fetch
-   * fails with a bad-config status. Codes:
+   * Event emitter for PushEngage configuration errors, despite the name:
+   * App ID and setup errors (1xxx), site or subscriber rejections (2xxx),
+   * device conflicts (3xxx) and Firebase configuration errors:
    *   5001 — FCM_SENDER_ID_MISMATCH
    *   5002 — FCM_PROJECT_ID_MISMATCH
    *   5003 — FCM_LOCAL_CONFIG_INVALID
+   *   5004 — FCM_CONFIG_BOTH_MISMATCH
    *
-   * Native forwarding is enabled automatically on module load — subscribe
-   * directly via `PushEngage.onFcmConfigError(callback)`. Call
-   * `subscription.remove()` to unsubscribe.
+   * Native forwarding starts when `index.tsx`'s `onFcmConfigError` gets its
+   * first subscriber, so errors the native SDK kept are replayed to a live
+   * listener. Call `subscription.remove()` to unsubscribe.
    */
   readonly onFcmConfigError: EventEmitter<{
     code: number;
@@ -60,9 +66,84 @@ export interface Spec extends TurboModule {
   }>;
 
   /**
+   * Event emitter for every tap on a PushEngage notification: its body or one
+   * of its action buttons. `actionType` is `"opened"` for the body and
+   * `"taken"` for a button. Absent `actionId`, `url`, `notificationId`,
+   * `title` and `body` are left out. `additionalData` is `{}` when the
+   * notification has none.
+   *
+   * Native forwarding starts when `setNotificationOpenedListenerEnabled(true)`
+   * is called; taps before that (such as the one that started the app) are
+   * kept, up to 32. Use `PushEngage.onNotificationOpened(callback)`, which
+   * enables forwarding on the first listener; the public payload type is
+   * `NotificationOpened` in `index.tsx`.
+   */
+  readonly onNotificationOpened: EventEmitter<{
+    actionType: string;
+    actionId?: string;
+    url?: string;
+    urlOpenedBySdk: boolean;
+    notificationId?: string;
+    title?: string;
+    body?: string;
+    additionalData: { [key: string]: string };
+  }>;
+
+  /**
+   * **Android only.** Never fires on iOS, whose SDK has no log handler.
+   *
+   * Event emitter for the native SDK's log lines while a log handler is set
+   * with `setLogHandlerEnabled(true)`. `level` is `"verbose"`, `"debug"`,
+   * `"info"`, `"warn"` or `"error"`; `error` is the exception text with its
+   * stack trace, left out when there is none. Use
+   * `PushEngage.setLogHandler(handler)`.
+   */
+  readonly onLog: EventEmitter<{
+    level: string;
+    tag: string;
+    message: string;
+    error?: string;
+  }>;
+
+  /**
+   * Internal. Starts (or stops) forwarding notification taps to the
+   * `onNotificationOpened` EventEmitter, replaying the taps kept until then.
+   * Called by `index.tsx` when the first `onNotificationOpened` listener
+   * subscribes; not exposed on the public `PushEngage` object.
+   *
+   * @param enabled - Whether taps should be forwarded to JS.
+   */
+  setNotificationOpenedListenerEnabled: (enabled: boolean) => void;
+
+  /**
+   * **Android only.** Resolves `false` on iOS, whose SDK has only
+   * `enableLogging`.
+   *
+   * Sets how much the native SDK logs: `"VERBOSE"`, `"DEBUG"`, `"INFO"`,
+   * `"WARN"`, `"ERROR"` or `"NONE"`.
+   *
+   * @param level - The SDK log level name.
+   * @returns Promise resolving to true when the level was applied.
+   */
+  setLogLevel: (level: string) => Promise<boolean>;
+
+  /**
+   * **Android only.** Resolves `false` on iOS, whose SDK has no log handler.
+   *
+   * Internal. Sends the native SDK's log lines to the `onLog` EventEmitter
+   * instead of logcat (`true`), or back to logcat (`false`). Use
+   * `PushEngage.setLogHandler(handler)`.
+   *
+   * @param enabled - Whether log lines go to JS.
+   * @returns Promise resolving to true when the handler was set or removed.
+   */
+  setLogHandlerEnabled: (enabled: boolean) => Promise<boolean>;
+
+  /**
    * Internal. Toggles the native FCM config error forwarder that broadcasts
-   * to the `onFcmConfigError` EventEmitter. Auto-enabled by `index.tsx` on
-   * module load; not exposed on the public `PushEngage` object.
+   * to the `onFcmConfigError` EventEmitter. Enabled by `index.tsx` after the
+   * first `onFcmConfigError` subscription; not exposed on the public
+   * `PushEngage` object.
    *
    * @param enabled - Whether the native listener should forward to JS.
    */
@@ -99,6 +180,21 @@ export interface Spec extends TurboModule {
     eventName: string,
     parameters: { [key: string]: string | number | boolean } | null
   ) => Promise<string | null>;
+
+  /**
+   * Keeps top and bottom banner in-app messages clear of the app's own
+   * navigation by adding fixed extra space (iOS points, Android dp) on top of
+   * the safe area and the SDK's standard margin. `top` is used for top banners
+   * and `bottom` for bottom banners; center and full-screen messages are
+   * unaffected. Both 0 restores the standard layout. On Android the values
+   * are rounded to whole dp and the SDK caps the space at half the screen
+   * height.
+   *
+   * @param top - Extra space above top banners (>= 0).
+   * @param bottom - Extra space below bottom banners (>= 0).
+   * @returns Promise resolving to `true` when the insets were applied.
+   */
+  setInAppMessageInsets: (top: number, bottom: number) => Promise<boolean>;
 
   /**
    * Sets the application ID for PushEngage.
@@ -144,6 +240,10 @@ export interface Spec extends TurboModule {
 
   /**
    * Enables or disables logging for the PushEngage SDK.
+   *
+   * On Android (native SDK 1.1.0+) `false` returns to the build default
+   * rather than silencing logs: debuggable builds still log at DEBUG and
+   * release builds still log warnings and errors.
    *
    * @param shouldEnable - Boolean indicating whether logging should be enabled.
    */
@@ -234,7 +334,8 @@ export interface Spec extends TurboModule {
    * (handled by the host activity's intent filter), so this resolves to
    * `null` — it exists for cross-platform JS code parity.
    *
-   * @returns Promise resolving to `{ deepLink, data }` or `null`.
+   * @returns Promise resolving to `{ deepLink, data }` or `null`; within the
+   *   object, `deepLink` is `""` and `data` is `{}` when absent.
    */
   getInitialNotification: () => Promise<{
     deepLink: string;

@@ -1,3 +1,4 @@
+import type { EventSubscription } from 'react-native';
 import PushengageReactNative from './NativePushengageReactNative';
 
 const {
@@ -36,18 +37,20 @@ const {
   setFcmConfigErrorListenerEnabled,
   setIAMCustomActionHandlerEnabled,
   triggerIAMEvent: nativeTriggerIAMEvent,
+  setInAppMessageInsets: nativeSetInAppMessageInsets,
+  setNotificationOpenedListenerEnabled,
+  setLogLevel: nativeSetLogLevel,
+  setLogHandlerEnabled,
   onValueChanged,
-  onFcmConfigError,
+  onFcmConfigError: nativeOnFcmConfigError,
   onIAMCustomAction,
+  onNotificationOpened: nativeOnNotificationOpened,
+  onLog,
 } = PushengageReactNative;
 
-// Side effect: install the native FCM-config-error forwarder once per module
-// load so JS consumers can subscribe to onFcmConfigError without an explicit
-// activation step. iOS-side implementation is a no-op.
-setFcmConfigErrorListenerEnabled(true);
-
-// Same pattern for the in-app message custom-action forwarder: JS consumers
-// subscribe to onIAMCustomAction without an explicit activation step.
+// Side effect: install the native in-app message custom-action forwarder once
+// per module load, so JS consumers subscribe to onIAMCustomAction without an
+// explicit activation step.
 setIAMCustomActionHandlerEnabled(true);
 
 export type Environment = 'STAGING' | 'PRODUCTION';
@@ -75,11 +78,277 @@ export interface IAMCustomAction {
   parameters: { [key: string]: string };
 }
 
+/** What was tapped on a notification: its body or one of its action buttons. */
+export type NotificationActionType = 'opened' | 'taken';
+
+/**
+ * One tap on a PushEngage notification, delivered to
+ * `PushEngage.onNotificationOpened` listeners.
+ */
+export interface NotificationOpened {
+  /** `'opened'` for a tap on the notification body, `'taken'` for an action button. */
+  actionType: NotificationActionType;
+  /** The ID of the tapped action button, as set on the dashboard. `null` for a body tap. */
+  actionId: string | null;
+  /**
+   * The link of what was tapped: for a body tap the notification's deep link
+   * or launch URL, for a button tap the button's link. `null` when there is
+   * no link.
+   */
+  url: string | null;
+  /**
+   * `true` when the SDK already opened `url` itself, so your app should not
+   * open it again. `false` when there is no link, when the SDK could not open
+   * it, or when the app opens links itself (Android:
+   * `com.pushengage.auto_handle_deeplink_url` set to `false` in the manifest;
+   * iOS: `PushEngageAutoHandleDeeplinkURL` set to `NO` in Info.plist).
+   */
+  urlOpenedBySdk: boolean;
+  /** The notification's ID in PushEngage, or `null` if the payload has none. */
+  notificationId: string | null;
+  /** The notification's title, or `null` if it has none. */
+  title: string | null;
+  /** The notification's body text, or `null` if it has none. */
+  body: string | null;
+  /** The notification's additional data; `{}` when there is none. */
+  additionalData: { [key: string]: string };
+}
+
+type NativeNotificationOpened = Parameters<
+  Parameters<typeof nativeOnNotificationOpened>[0]
+>[0];
+
+const toNotificationOpened = (
+  event: NativeNotificationOpened
+): NotificationOpened => ({
+  actionType: event.actionType === 'taken' ? 'taken' : 'opened',
+  actionId: event.actionId ?? null,
+  url: event.url ?? null,
+  urlOpenedBySdk: event.urlOpenedBySdk === true,
+  notificationId: event.notificationId ?? null,
+  title: event.title ?? null,
+  body: event.body ?? null,
+  additionalData: event.additionalData ?? {},
+});
+
+let fcmConfigErrorForwarding = false;
+
+/**
+ * Subscribes to PushEngage configuration errors (Android only; never fires on
+ * iOS): App ID and setup errors (`1xxx`), site or subscriber rejections
+ * (`2xxx`), device conflicts (`3xxx`) and Firebase configuration errors
+ * (`5001`–`5004`). `message` has three lines: what happened, a `Fix:` line and
+ * a `Docs:` link.
+ *
+ * Errors reported before the first listener, such as an App ID error from a
+ * `setAppId` call at startup, are kept by the native SDK (the 32 most recent)
+ * and delivered when you first subscribe.
+ *
+ * Call `remove()` on the returned subscription to stop listening.
+ */
+const onFcmConfigError = (
+  listener: (event: FcmConfigError) => void
+): EventSubscription => {
+  const subscription = nativeOnFcmConfigError(listener);
+  // Subscribe first, then set the native listener: the native SDK replays the
+  // kept errors right away, and codegen emitters drop events with no
+  // subscriber.
+  if (!fcmConfigErrorForwarding) {
+    fcmConfigErrorForwarding = true;
+    setFcmConfigErrorListenerEnabled(true);
+  }
+  return subscription;
+};
+
+let notificationOpenedForwarding = false;
+
+/**
+ * Subscribes to every tap on a PushEngage notification: its body or one of
+ * its action buttons. Each event says what was tapped, its `url` and whether
+ * the SDK already opened that link (`urlOpenedBySdk`), plus the
+ * notification's ID, title, body and additional data. Check `urlOpenedBySdk`
+ * before opening `url` yourself, so a link is not opened twice.
+ *
+ * Unlike `onValueChanged`, this includes taps on links the SDK opened in the
+ * browser and taps with no link. Taps that arrive before the first listener
+ * (such as the one that started the app) are kept, up to 32, and delivered
+ * when you first subscribe. Sponsored notifications are not delivered.
+ *
+ * Call `remove()` on the returned subscription to stop listening.
+ */
+const onNotificationOpened = (
+  listener: (event: NotificationOpened) => void
+): EventSubscription => {
+  const subscription = nativeOnNotificationOpened(event =>
+    listener(toNotificationOpened(event))
+  );
+  // Subscribe first, then start native forwarding: the kept taps are replayed
+  // right away and need a listener to land on.
+  if (!notificationOpenedForwarding) {
+    notificationOpenedForwarding = true;
+    setNotificationOpenedListenerEnabled(true);
+  }
+  return subscription;
+};
+
+/** How much the native SDK logs; each level includes the ones after it. */
+export type PushEngageLogLevel =
+  | 'verbose'
+  | 'debug'
+  | 'info'
+  | 'warn'
+  | 'error'
+  | 'none';
+
+const LOG_LEVELS: readonly PushEngageLogLevel[] = [
+  'verbose',
+  'debug',
+  'info',
+  'warn',
+  'error',
+  'none',
+];
+
+/** One line the native SDK logged, passed to the handler set with `setLogHandler`. */
+export interface PushEngageLogRecord {
+  /** The line's level. Never `'none'`. */
+  level: Exclude<PushEngageLogLevel, 'none'>;
+  /** The log tag the SDK uses, `PushEngage`. */
+  tag: string;
+  /** The line, with personal data such as tokens and emails removed by the SDK. */
+  message: string;
+  /**
+   * The exception that came with the line, as text with its stack trace, or
+   * `null` when there is none. The SDK does not remove personal data from it.
+   */
+  error: string | null;
+}
+
+type NativeLogRecord = Parameters<Parameters<typeof onLog>[0]>[0];
+
+const toLogRecord = (event: NativeLogRecord): PushEngageLogRecord => {
+  const level = LOG_LEVELS.find(l => l !== 'none' && l === event.level);
+  return {
+    level: (level ?? 'debug') as PushEngageLogRecord['level'],
+    tag: event.tag ?? 'PushEngage',
+    message: event.message ?? '',
+    error: event.error ?? null,
+  };
+};
+
+/**
+ * Sets how much the native PushEngage SDK logs (Android only).
+ *
+ * The default is `'debug'` in debuggable builds and `'warn'` in release
+ * builds; `'none'` turns the SDK's logs off. This replaces any level set with
+ * `enableLogging` before, and the next call to `enableLogging` replaces it.
+ * Can be called before `setAppId`.
+ *
+ * Resolves `true` when the level was applied and `false` on iOS, whose SDK
+ * only has `enableLogging`. Rejects for an unknown level.
+ */
+const setLogLevel = (level: PushEngageLogLevel): Promise<boolean> => {
+  if (!LOG_LEVELS.includes(level)) {
+    return Promise.reject(
+      new TypeError(
+        `setLogLevel: level must be one of ${LOG_LEVELS.join(', ')} (got ${String(level)})`
+      )
+    );
+  }
+  return nativeSetLogLevel(level.toUpperCase());
+};
+
+let logSubscription: EventSubscription | null = null;
+
+/**
+ * Sends the native PushEngage SDK's log lines to `handler` instead of logcat
+ * (Android only), for example to route them into your own logger or crash
+ * reporter.
+ *
+ * `handler` gets every line that passes the level set with `setLogLevel`,
+ * with personal data removed from the message. While a handler is set the
+ * SDK does not also print to logcat, so lines are not duplicated. Pass `null`
+ * to remove it and go back to logcat. Lines arrive shortly after the SDK logs
+ * them; keep the handler quick. A handler that throws does not stop later
+ * lines.
+ *
+ * Resolves `true` when the handler was set (or removed) and `false` on iOS,
+ * whose SDK has no log handler; the handler is then not kept.
+ */
+const setLogHandler = async (
+  handler: ((record: PushEngageLogRecord) => void) | null
+): Promise<boolean> => {
+  logSubscription?.remove();
+  logSubscription = null;
+  const subscription = handler
+    ? onLog(event => {
+        try {
+          handler(toLogRecord(event));
+        } catch {
+          // A throwing handler must not stop later lines.
+        }
+      })
+    : null;
+  logSubscription = subscription;
+  try {
+    const applied = await setLogHandlerEnabled(handler !== null);
+    if (!applied && subscription) {
+      subscription.remove();
+      if (logSubscription === subscription) logSubscription = null;
+    }
+    return applied;
+  } catch (error) {
+    if (subscription) {
+      subscription.remove();
+      if (logSubscription === subscription) logSubscription = null;
+    }
+    throw error;
+  }
+};
+
 const triggerIAMEvent = (
   eventName: string,
   parameters?: { [key: string]: string | number | boolean }
 ): Promise<string | null> =>
   nativeTriggerIAMEvent(eventName, parameters ?? null);
+
+export interface InAppMessageInsets {
+  /** Extra space above top banners (iOS points, Android dp). Defaults to 0. */
+  top?: number;
+  /** Extra space below bottom banners (iOS points, Android dp). Defaults to 0. */
+  bottom?: number;
+}
+
+/**
+ * Keeps top and bottom banner in-app messages clear of your app's navigation
+ * (for example a tab bar) by adding fixed extra space (iOS points, Android
+ * dp) on top of the safe area and the SDK's standard margin. The values apply
+ * to every banner until you call this again; `{}` (both 0) restores the
+ * standard layout. Center and full-screen messages are unaffected. On Android
+ * the values are rounded to whole dp and the SDK caps the space at half the
+ * screen height.
+ *
+ * Resolves `true` when applied. Rejects for negative or non-finite values.
+ */
+const setInAppMessageInsets = (
+  insets: InAppMessageInsets = {}
+): Promise<boolean> => {
+  const top = insets.top ?? 0;
+  const bottom = insets.bottom ?? 0;
+  if (
+    !Number.isFinite(top) ||
+    !Number.isFinite(bottom) ||
+    top < 0 ||
+    bottom < 0
+  ) {
+    return Promise.reject(
+      new Error(
+        `top and bottom must be finite and not negative (got top: ${top}, bottom: ${bottom})`
+      )
+    );
+  }
+  return nativeSetInAppMessageInsets(top, bottom);
+};
 
 const setEnvironment = (environment: Environment): void =>
   nativeSetEnvironment(environment);
@@ -184,9 +453,13 @@ const PushEngage = {
   trackEvent,
   runConfigValidation,
   triggerIAMEvent,
+  setInAppMessageInsets,
+  setLogLevel,
+  setLogHandler,
   onValueChanged,
   onFcmConfigError,
   onIAMCustomAction,
+  onNotificationOpened,
 };
 
 export default PushEngage;
